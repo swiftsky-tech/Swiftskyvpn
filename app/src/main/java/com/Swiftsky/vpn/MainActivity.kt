@@ -2,6 +2,8 @@ package com.swiftsky.vpn
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -10,6 +12,12 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
 import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import android.util.Base64
 
 class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
@@ -92,6 +100,54 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        private fun credentialKey(): SecretKey {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val alias = "swiftsky.credentials.aes.v1"
+            val existing = store.getKey(alias, null) as? SecretKey
+            if (existing != null) return existing
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            generator.init(
+                KeyGenParameterSpec.Builder(
+                    alias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+            )
+            return generator.generateKey()
+        }
+
+        @JavascriptInterface
+        fun saveCredentials(fileName: String, credentialsJson: String): String {
+            return try {
+                if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift")) ||
+                    credentialsJson.isBlank() || credentialsJson.length > 32 * 1024
+                ) return "ERROR:Identifiants ou nom de fichier invalide."
+                val directory = File(filesDir, "configs").canonicalFile
+                val configFile = File(directory, fileName).canonicalFile
+                if (configFile.parentFile != directory || !configFile.isFile) {
+                    return "ERROR:Configuration introuvable."
+                }
+                val credentials = JSONObject(credentialsJson)
+                if (credentials.length() == 0) return "ERROR:Aucun identifiant renseigné."
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, credentialKey())
+                val encrypted = cipher.doFinal(credentials.toString().toByteArray(Charsets.UTF_8))
+                val payload = JSONObject().apply {
+                    put("version", 1)
+                    put("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                    put("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                }
+                val secretFile = File(directory, fileName.removeSuffix(".swift") + ".secrets")
+                secretFile.writeText(payload.toString(), Charsets.UTF_8)
+                "OK"
+            } catch (_: Exception) {
+                "ERROR:Chiffrement ou enregistrement impossible."
+            }
+        }
+
         @JavascriptInterface
         fun listConfigs(): String {
             return try {
@@ -130,10 +186,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 val directory = File(filesDir, "configs").canonicalFile
                 val file = File(directory, fileName).canonicalFile
-                if (file.parentFile != directory || !file.isFile || !file.delete()) {
+                if (file.parentFile != directory || !file.isFile) {
                     "ERROR:Suppression impossible."
                 } else {
-                    "OK"
+                    val secrets = File(directory, fileName.removeSuffix(".swift") + ".secrets")
+                    secrets.delete()
+                    if (file.delete()) "OK" else "ERROR:Suppression impossible."
                 }
             } catch (_: Exception) {
                 "ERROR:Suppression impossible."

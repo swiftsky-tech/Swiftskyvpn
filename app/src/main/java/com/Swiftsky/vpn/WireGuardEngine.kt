@@ -15,6 +15,7 @@ import java.util.concurrent.Executors
 object WireGuardEngine {
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var backend: GoBackend? = null
+    @Volatile private var tunnelUp: Boolean = false
     private val tunnel = object : Tunnel {
         override fun getName(): String = "SwiftSky"
         override fun onStateChange(newState: Tunnel.State) = Unit
@@ -74,9 +75,10 @@ object WireGuardEngine {
                     backend ?: GoBackend(context.applicationContext).also { backend = it }
                 }
                 activeBackend.setState(tunnel, Tunnel.State.UP, parsed)
+                tunnelUp = true
                 callback(true, "Tunnel WireGuard démarré.")
             } catch (error: Exception) {
-                callback(false, error.message?.take(180) ?: "Échec du démarrage WireGuard.")
+                callback(tunnelUp, error.message?.take(180) ?: "Échec du démarrage WireGuard.")
             }
         }
     }
@@ -87,9 +89,10 @@ object WireGuardEngine {
                 val activeBackend = backend
                     ?: throw IllegalStateException("Aucun tunnel WireGuard actif.")
                 activeBackend.setState(tunnel, Tunnel.State.DOWN, null)
-                callback(true, "Tunnel déconnecté.")
+                tunnelUp = false
+                callback(false, "Tunnel déconnecté.")
             } catch (error: Exception) {
-                callback(false, error.message?.take(180) ?: "Échec de la déconnexion.")
+                callback(tunnelUp, error.message?.take(180) ?: "Échec de la déconnexion.")
             }
         }
     }

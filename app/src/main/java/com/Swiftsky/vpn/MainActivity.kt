@@ -8,6 +8,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONObject
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
@@ -26,6 +28,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class Bridge {
+        @JavascriptInterface
+        fun saveConfig(name: String, content: String): String {
+            return try {
+                if (name.isBlank() || name.length > 48 || content.length > 64 * 1024) {
+                    return "ERROR:Nom ou fichier invalide."
+                }
+
+                val document = JSONObject(content)
+                if (document.optString("format") != "swiftsky" ||
+                    document.optInt("version", -1) != 1 ||
+                    document.optString("status") != "draft"
+                ) {
+                    return "ERROR:Format de configuration non reconnu."
+                }
+
+                val protocol = document.optString("protocol")
+                val allowedProtocols = setOf("wireguard", "openvpn", "ssh", "vless", "vmess", "trojan")
+                if (protocol !in allowedProtocols) {
+                    return "ERROR:Protocole non pris en charge."
+                }
+
+                val forbiddenKeys = setOf(
+                    "password", "privatekey", "private_key", "uuid", "token",
+                    "secret", "authorization", "credential"
+                )
+                fun containsSecretKey(value: Any?): Boolean {
+                    return when (value) {
+                        is JSONObject -> {
+                            val keys = value.keys()
+                            while (keys.hasNext()) {
+                                val key = keys.next()
+                                if (key.lowercase() in forbiddenKeys || containsSecretKey(value.opt(key))) {
+                                    return true
+                                }
+                            }
+                            false
+                        }
+                        is org.json.JSONArray -> {
+                            for (index in 0 until value.length()) {
+                                if (containsSecretKey(value.opt(index))) return true
+                            }
+                            false
+                        }
+                        else -> false
+                    }
+                }
+                if (containsSecretKey(document)) {
+                    return "ERROR:Les secrets ne peuvent pas être enregistrés dans ce brouillon."
+                }
+
+                val safeName = name.lowercase()
+                    .replace(Regex("[^a-z0-9_-]+"), "-")
+                    .trim('-')
+                    .take(32)
+                    .ifBlank { "configuration" }
+                val directory = File(filesDir, "configs").apply { mkdirs() }
+                val file = File(directory, "${safeName}_${System.currentTimeMillis()}.swift")
+                file.writeText(document.toString(2), Charsets.UTF_8)
+                "OK:${file.name}"
+            } catch (error: Exception) {
+                "ERROR:Impossible d’enregistrer la configuration."
+            }
+        }
+
         @JavascriptInterface
         fun onConnectClicked(server: String, protocol: String) {
             runOnUiThread {

@@ -26,7 +26,7 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
     <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center shrink-0 text-xl">☁️</div>
     <div class="truncate">
       <h1 class="text-lg sm:text-xl font-extrabold bg-gradient-to-r from-white via-sky-200 to-cyan-400 bg-clip-text text-transparent">SwiftSky VPN</h1>
-      <p class="text-[11px] sm:text-xs text-slate-400 truncate">Admin Panel • Multi-Protocol & SwiftPass Client</p>
+      <p class="text-[11px] sm:text-xs text-slate-400 truncate">Client VPN multi-protocoles</p>
     </div>
   </div>
   <span class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/30 cursor-pointer" onclick="switchTab('swiftpass')">
@@ -52,10 +52,7 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
   <div class="bg-skycard/80 border border-skyborder rounded-2xl p-6 space-y-4">
     <div><label class="text-xs text-slate-400 font-semibold">CONFIGURATION .SWIFT</label><select id="configSelect" class="w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-2.5"><option value="">Aucune configuration</option></select><select id="serverSelect" class="hidden"></select></div>
     <div class="rounded-xl bg-skynavy p-3"><p class="text-xs text-slate-400">MOTEUR DISPONIBLE</p><p class="font-semibold text-cyan-300 mt-1">WireGuard</p><p class="text-xs text-slate-500 mt-1">Les autres protocoles restent en préparation.</p></div>
-    <div class="grid grid-cols-2 gap-3 text-center">
-      <div class="bg-skynavy rounded-xl p-3"><p class="text-xs text-slate-400">Download</p><p id="downSpeed" class="font-mono font-bold text-emerald-300">0 Mbps</p></div>
-      <div class="bg-skynavy rounded-xl p-3"><p class="text-xs text-slate-400">Upload</p><p id="upSpeed" class="font-mono font-bold text-cyan-300">0 Mbps</p></div>
-    </div>
+    <div class="rounded-xl bg-skynavy p-3"><p class="text-xs text-slate-400">SERVEURS FOURNIS PAR L’APPLICATION</p><p class="font-semibold text-slate-200 mt-1">Aucun</p><p class="text-xs text-slate-500 mt-1">SwiftSky utilise uniquement les endpoints de tes propres configurations.</p></div>
   </div>
 </section>
 <section id="tab-servers" class="tabPanel hidden mt-4"><div id="serverList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3"></div></section>
@@ -105,9 +102,16 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
 let servers=[];
 let connected=false,connecting=false,isPro=false,seconds=0,timer=null,speedTimer=null;
 function toast(msg,type='info'){const c=document.getElementById('toastContainer');const el=document.createElement('div');el.className='pointer-events-auto px-4 py-3 rounded-xl text-sm font-semibold shadow-xl border '+(type==='success'?'bg-emerald-500/15 text-emerald-200 border-emerald-500/40':type==='error'?'bg-red-500/15 text-red-200 border-red-500/40':'bg-cyan-500/15 text-cyan-200 border-cyan-500/40');el.textContent=msg;c.appendChild(el);setTimeout(()=>el.remove(),3500);}
-function log(msg){const box=document.getElementById('logBox');box.innerHTML+='<div><span class="text-slate-500">['+new Date().toLocaleTimeString()+']</span> '+msg+'</div>';box.scrollTop=box.scrollHeight;}
+function log(msg){const box=document.getElementById('logBox');const line=document.createElement('div');const time=document.createElement('span');time.className='text-slate-500';time.textContent='['+new Date().toLocaleTimeString()+']';const message=document.createElement('span');message.textContent=' '+String(msg);line.append(time,message);box.appendChild(line);box.scrollTop=box.scrollHeight;}
 function switchTab(tab){document.querySelectorAll('.tabPanel').forEach(p=>p.classList.add('hidden'));document.getElementById('tab-'+tab).classList.remove('hidden');document.querySelectorAll('.tabBtn').forEach(b=>{const a=b.dataset.tab===tab;b.className='tabBtn px-4 py-2 rounded-xl text-sm font-semibold '+(a?'bg-cyan-500 text-white':'bg-skycard border border-skyborder');});if(tab==='create')loadSavedConfigs();}
-function renderServers(){const select=document.getElementById('serverSelect');select.replaceChildren();if(!servers.length){const option=document.createElement('option');option.textContent='Aucun serveur configuré';option.value='';select.appendChild(option);document.getElementById('serverList').innerHTML='<div class="sm:col-span-2 lg:col-span-3 bg-skycard border border-skyborder rounded-2xl p-5 text-sm text-slate-400">Aucun serveur réel n’est configuré. Ajoute l’adresse d’un serveur que tu possèdes dans l’onglet Admin, ou crée une configuration .swift.</div>';}else{servers.forEach((s,i)=>{const option=document.createElement('option');option.value=i;option.textContent=s.name+' — '+s.host;select.appendChild(option);});document.getElementById('serverList').innerHTML=servers.map((s,i)=>'<div class="bg-skycard border border-skyborder rounded-2xl p-4"><p class="font-bold">'+s.name+'</p><p class="font-mono text-xs text-slate-400 mt-1">'+s.host+'</p><p class="text-xs text-slate-500 mt-2">Serveur ajouté manuellement • disponibilité non vérifiée</p><button onclick="selectServer('+i+')" class="w-full mt-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 font-semibold text-sm">Choisir</button></div>').join('');}document.getElementById('adminServerCount').textContent=servers.length;}
+function renderServers(){
+ const select=document.getElementById('serverSelect');
+ if(select){select.replaceChildren();const option=document.createElement('option');option.value='';option.textContent='Aucun serveur préconfiguré';select.appendChild(option);}
+ const list=document.getElementById('serverList');list.replaceChildren();
+ if(!servers.length){const empty=document.createElement('div');empty.className='sm:col-span-2 lg:col-span-3 bg-skycard border border-skyborder rounded-2xl p-5 text-sm text-slate-400';empty.textContent='Aucun serveur n’est fourni avec SwiftSky VPN. Les adresses de connexion sont enregistrées dans tes propres configurations .swift.';list.appendChild(empty);}
+ else{servers.forEach((server,index)=>{const card=document.createElement('div');card.className='bg-skycard border border-skyborder rounded-2xl p-4';const name=document.createElement('p');name.className='font-bold';name.textContent=server.name;const host=document.createElement('p');host.className='font-mono text-xs text-slate-400 mt-1';host.textContent=server.host;const note=document.createElement('p');note.className='text-xs text-slate-500 mt-2';note.textContent='Ajout manuel • disponibilité non vérifiée';const button=document.createElement('button');button.className='w-full mt-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 font-semibold text-sm';button.textContent='Choisir';button.onclick=()=>selectServer(index);card.append(name,host,note,button);list.appendChild(card);});}
+ document.getElementById('adminServerCount').textContent=servers.length;
+}
 function selectServer(i){const s=servers[i];if(s.premium&&!isPro){toast('Serveur Premium, active un SwiftPass','error');switchTab('swiftpass');return;}document.getElementById('serverSelect').value=i;switchTab('home');toast('Serveur: '+s.name,'success');}
 function toggleConnect(){
  if(connected){AndroidBridge.disconnectVpn();return;}
@@ -125,13 +129,13 @@ window.onNativeVpnResult=function(message,isConnected){
  button.className='relative w-36 h-36 rounded-full font-extrabold '+(connected?'bg-emerald-600 pulse-connected':'bg-slate-700');
  document.getElementById('statusText').textContent=connected?'Connecté':'Déconnecté';
  document.getElementById('ipText').textContent=connected?'Tunnel WireGuard actif':'IP: --';
- toast(message,connected?'success':'error');log(message);
+ const failed=/refusée|invalide|absente|introuvable|impossible|échec|non intégré|non encore/i.test(message);toast(message,failed?'error':'success');log(message);
 };
 
 function renderProtocolFields(){
  const p=document.getElementById('cfgProtocol').value;
  const fields={
-  wireguard:[['Adresse locale','address','10.8.0.2/32'],['DNS','dns','1.1.1.1'],['Clé publique du pair','peerPublicKey','Clé publique du serveur']],
+  wireguard:[['Adresse locale','address','10.8.0.2/32'],['DNS','dns','1.1.1.1'],['Clé publique du pair','peerPublicKey','Clé publique du serveur'],['Réseaux autorisés','allowedIPs','0.0.0.0/0, ::/0'],['Keepalive (secondes)','persistentKeepalive','25']],
   openvpn:[['Transport','transport','udp'],['Nom TLS / SNI','sni','vpn.exemple.net']],
   ssh:[['Nom d’utilisateur','username','utilisateur'],['Méthode d’authentification','authMethod','password ou private_key']],
   vless:[['Transport','transport','tcp, ws ou grpc'],['Sécurité','security','tls ou reality'],['SNI','sni','vpn.exemple.net']],
@@ -157,7 +161,7 @@ function createSwiftConfig(){
  const protocol=document.getElementById('cfgProtocol').value;
  const result=document.getElementById('cfgResult');
  if(!name||!host||!Number.isInteger(port)||port<1||port>65535){result.textContent='Vérifie le nom, l’hôte et le port (1–65535).';return;}
- if(!/^[a-zA-Z0-9.-]+$/.test(host)){result.textContent='Hôte invalide : utilise un nom DNS ou une adresse IP sans protocole.';return;}
+ if(!/^[a-zA-Z0-9.:-]+$/.test(host)){result.textContent='Hôte invalide : utilise un nom DNS ou une adresse IP sans protocole.';return;}
  const settings={};
  document.querySelectorAll('[data-config-field]').forEach(el=>{if(el.value.trim())settings[el.dataset.configField]=el.value.trim();});
  const config={format:'swiftsky',version:1,name:name,protocol:protocol,server:{host:host,port:port},settings:settings,status:'draft',credentialsRequired:true,createdAt:new Date().toISOString()};

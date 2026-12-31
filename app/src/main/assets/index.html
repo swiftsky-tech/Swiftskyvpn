@@ -73,7 +73,7 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
       <label class="text-xs text-slate-400 font-semibold">PORT<input id="cfgPort" type="number" min="1" max="65535" placeholder="51820" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 font-mono text-sm"></label>
     </div>
     <div id="protocolFields" class="grid sm:grid-cols-2 gap-3 mt-3"></div>
-    <div class="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200">Cette première version enregistre un brouillon sans mot de passe, clé privée, UUID ni jeton. Les identifiants seront ajoutés ensuite avec un stockage sécurisé. Un fichier créé ne garantit pas qu'un serveur existe ni que la connexion soit opérationnelle.</div>
+    <div class="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200">Les identifiants ci-dessous sont chiffrés sur l’appareil avec une clé Android Keystore. Ils ne sont pas inclus dans le fichier .swift en clair. Un fichier créé ne garantit pas qu'un serveur existe ni que la connexion soit opérationnelle.</div>
     <button onclick="createSwiftConfig()" class="mt-5 w-full sm:w-auto px-5 py-3 rounded-xl bg-cyan-500 text-slate-950 font-extrabold">Créer le fichier .swift</button>
     <p id="cfgResult" class="text-sm text-slate-300 mt-3" aria-live="polite"></p>
     <div class="mt-7 border-t border-skyborder pt-5">
@@ -146,7 +146,15 @@ function renderProtocolFields(){
   vmess:[['Transport','transport','ws, tcp ou grpc'],['SNI / Host TLS','sni','vpn.exemple.net'],['Chemin WebSocket','wsPath','/']],
   trojan:[['Transport','transport','tcp ou ws'],['SNI','sni','vpn.exemple.net']]
  }[p];
- document.getElementById('protocolFields').innerHTML=fields.map(f=>'<label class="text-xs text-slate-400 font-semibold">'+f[0]+'<input data-config-field="'+f[1]+'" maxlength="512" placeholder="'+f[2]+'" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('');
+ const secrets={
+  wireguard:[['Clé privée','privateKey']],openvpn:[['Nom d’utilisateur','username'],['Mot de passe','password']],
+  ssh:[['Mot de passe','password'],['Clé privée SSH','privateKey']],
+  vless:[['UUID','uuid'],['Clé / identifiant Reality (si requis)','token']],
+  vmess:[['UUID','uuid']],trojan:[['Mot de passe / secret','password']]
+ }[p];
+ document.getElementById('protocolFields').innerHTML=
+  fields.map(f=>'<label class="text-xs text-slate-400 font-semibold">'+f[0]+'<input data-config-field="'+f[1]+'" maxlength="512" placeholder="'+f[2]+'" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('')+
+  secrets.map(f=>'<label class="text-xs text-amber-200 font-semibold">'+f[0]+'<input type="password" autocomplete="new-password" data-credential-field="'+f[1]+'" maxlength="4096" placeholder="Saisi chiffré sur cet appareil" class="block w-full mt-1 bg-skynavy border border-amber-500/30 rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('');
  const defaults={wireguard:51820,openvpn:1194,ssh:22,vless:443,vmess:443,trojan:443};
  document.getElementById('cfgPort').value=defaults[p];
 }
@@ -164,7 +172,20 @@ function createSwiftConfig(){
  const content=JSON.stringify(config,null,2);
  if(!window.AndroidBridge||typeof AndroidBridge.saveConfig!=='function'){result.textContent='Enregistrement Android indisponible.';return;}
  const saved=AndroidBridge.saveConfig(name,content);
- if(saved.startsWith('OK:')){result.textContent='Configuration enregistrée : '+saved.substring(3)+'. Elle reste en brouillon jusqu’à l’ajout des identifiants et du moteur compatible.';log('Brouillon .swift enregistré : '+name);}
+ if(saved.startsWith('OK:')){
+  const fileName=saved.substring(3);
+  const credentials={};document.querySelectorAll('[data-credential-field]').forEach(el=>{if(el.value)credentials[el.dataset.credentialField]=el.value;});
+  let secureMessage='Brouillon enregistré : '+fileName+'.';
+  if(Object.keys(credentials).length){
+   if(typeof AndroidBridge.saveCredentials!=='function'){result.textContent='Brouillon enregistré, mais le chiffrement des identifiants est indisponible.';return;}
+   const secure=AndroidBridge.saveCredentials(fileName,JSON.stringify(credentials));
+   if(secure!=='OK'){result.textContent='Brouillon enregistré, mais '+secure.replace('ERROR:','')+' Les champs secrets ne sont pas conservés.';return;}
+   secureMessage+=' Identifiants chiffrés localement.';
+   document.querySelectorAll('[data-credential-field]').forEach(el=>el.value='');
+  }
+  result.textContent=secureMessage+' Le moteur compatible reste à intégrer.';
+  log('Brouillon .swift enregistré : '+name);loadSavedConfigs();
+ }
  else{result.textContent=saved.replace('ERROR:','Erreur : ');}
 }
 

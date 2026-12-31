@@ -102,7 +102,7 @@ class MainActivity : AppCompatActivity() {
     inner class Bridge {
         @JavascriptInterface
         fun connectConfig(fileName: String): String {
-            if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\\\.swift"))) return "ERROR:Nom de fichier invalide."
+            if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) return "ERROR:Nom de fichier invalide."
             runOnUiThread { beginWireGuard(fileName) }
             return "PENDING"
         }

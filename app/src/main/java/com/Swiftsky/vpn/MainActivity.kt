@@ -93,6 +93,54 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun listConfigs(): String {
+            return try {
+                val directory = File(filesDir, "configs")
+                val items = org.json.JSONArray()
+                directory.listFiles()
+                    ?.filter { it.isFile && it.name.endsWith(".swift") }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.forEach { file ->
+                        try {
+                            val document = JSONObject(file.readText(Charsets.UTF_8))
+                            val server = document.optJSONObject("server") ?: JSONObject()
+                            items.put(JSONObject().apply {
+                                put("file", file.name)
+                                put("name", document.optString("name", "Configuration"))
+                                put("protocol", document.optString("protocol", "unknown"))
+                                put("host", server.optString("host", ""))
+                                put("port", server.optInt("port", 0))
+                                put("status", document.optString("status", "unknown"))
+                            })
+                        } catch (_: Exception) {
+                            // Ignore malformed files rather than exposing their contents.
+                        }
+                    }
+                items.toString()
+            } catch (_: Exception) {
+                "[]"
+            }
+        }
+
+        @JavascriptInterface
+        fun deleteConfig(fileName: String): String {
+            return try {
+                if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) {
+                    return "ERROR:Nom de fichier invalide."
+                }
+                val directory = File(filesDir, "configs").canonicalFile
+                val file = File(directory, fileName).canonicalFile
+                if (file.parentFile != directory || !file.isFile || !file.delete()) {
+                    "ERROR:Suppression impossible."
+                } else {
+                    "OK"
+                }
+            } catch (_: Exception) {
+                "ERROR:Suppression impossible."
+            }
+        }
+
+        @JavascriptInterface
         fun onConnectClicked(server: String, protocol: String) {
             runOnUiThread {
                 Toast.makeText(

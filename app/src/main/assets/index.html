@@ -37,6 +37,7 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
 <nav class="flex gap-2 mt-4 overflow-x-auto pb-1">
   <button data-tab="home" onclick="switchTab('home')" class="tabBtn px-4 py-2 rounded-xl bg-cyan-500 text-white text-sm font-semibold">Connexion</button>
   <button data-tab="servers" onclick="switchTab('servers')" class="tabBtn px-4 py-2 rounded-xl bg-skycard border border-skyborder text-sm font-semibold">Serveurs</button>
+  <button data-tab="create" onclick="switchTab('create')" class="tabBtn px-4 py-2 rounded-xl bg-skycard border border-skyborder text-sm font-semibold">Créer config</button>
   <button data-tab="swiftpass" onclick="switchTab('swiftpass')" class="tabBtn px-4 py-2 rounded-xl bg-skycard border border-skyborder text-sm font-semibold">SwiftPass</button>
   <button data-tab="admin" onclick="switchTab('admin')" class="tabBtn px-4 py-2 rounded-xl bg-skycard border border-skyborder text-sm font-semibold">Admin</button>
   <button data-tab="logs" onclick="switchTab('logs')" class="tabBtn px-4 py-2 rounded-xl bg-skycard border border-skyborder text-sm font-semibold">Logs</button>
@@ -61,6 +62,22 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
   </div>
 </section>
 <section id="tab-servers" class="tabPanel hidden mt-4"><div id="serverList" class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3"></div></section>
+<section id="tab-create" class="tabPanel hidden mt-4">
+  <div class="bg-skycard border border-skyborder rounded-2xl p-5 sm:p-6">
+    <h2 class="text-xl font-extrabold">Créer une configuration .swift</h2>
+    <p class="text-sm text-slate-400 mt-1">Choisis un protocole et renseigne les paramètres du serveur que tu possèdes.</p>
+    <div class="grid sm:grid-cols-2 gap-3 mt-5">
+      <label class="text-xs text-slate-400 font-semibold">NOM DE LA CONFIGURATION<input id="cfgName" maxlength="48" placeholder="Ma connexion" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"></label>
+      <label class="text-xs text-slate-400 font-semibold">PROTOCOLE<select id="cfgProtocol" onchange="renderProtocolFields()" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"><option value="wireguard">WireGuard</option><option value="openvpn">OpenVPN</option><option value="ssh">SSH Tunnel</option><option value="vless">VLESS</option><option value="vmess">VMess</option><option value="trojan">Trojan</option></select></label>
+      <label class="text-xs text-slate-400 font-semibold">HÔTE / ADRESSE DU SERVEUR<input id="cfgHost" maxlength="253" placeholder="vpn.exemple.net" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 font-mono text-sm"></label>
+      <label class="text-xs text-slate-400 font-semibold">PORT<input id="cfgPort" type="number" min="1" max="65535" placeholder="51820" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 font-mono text-sm"></label>
+    </div>
+    <div id="protocolFields" class="grid sm:grid-cols-2 gap-3 mt-3"></div>
+    <div class="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200">Cette première version enregistre un brouillon sans mot de passe, clé privée, UUID ni jeton. Les identifiants seront ajoutés ensuite avec un stockage sécurisé. Un fichier créé ne garantit pas qu'un serveur existe ni que la connexion soit opérationnelle.</div>
+    <button onclick="createSwiftConfig()" class="mt-5 w-full sm:w-auto px-5 py-3 rounded-xl bg-cyan-500 text-slate-950 font-extrabold">Créer le fichier .swift</button>
+    <p id="cfgResult" class="text-sm text-slate-300 mt-3" aria-live="polite"></p>
+  </div>
+</section>
 <section id="tab-swiftpass" class="tabPanel hidden mt-4">
   <div class="bg-skycard/80 border border-amber-500/30 rounded-2xl p-6">
     <h2 class="text-xl font-extrabold text-amber-300">SwiftPass</h2>
@@ -123,6 +140,39 @@ function toggleConnect(){
  log('Demande de connexion refusée : moteur VPN non intégré.');
  toast('Le moteur VPN n’est pas encore intégré. Aucune connexion n’a été établie.','error');
 }
+
+function renderProtocolFields(){
+ const p=document.getElementById('cfgProtocol').value;
+ const fields={
+  wireguard:[['Adresse locale','address','10.8.0.2/32'],['DNS','dns','1.1.1.1'],['Clé publique du pair','peerPublicKey','Clé publique du serveur']],
+  openvpn:[['Transport','transport','udp'],['Nom TLS / SNI','sni','vpn.exemple.net']],
+  ssh:[['Nom d’utilisateur','username','utilisateur'],['Méthode d’authentification','authMethod','password ou private_key']],
+  vless:[['Transport','transport','tcp, ws ou grpc'],['Sécurité','security','tls ou reality'],['SNI','sni','vpn.exemple.net']],
+  vmess:[['Transport','transport','ws, tcp ou grpc'],['SNI / Host TLS','sni','vpn.exemple.net'],['Chemin WebSocket','wsPath','/']],
+  trojan:[['Transport','transport','tcp ou ws'],['SNI','sni','vpn.exemple.net']]
+ }[p];
+ document.getElementById('protocolFields').innerHTML=fields.map(f=>'<label class="text-xs text-slate-400 font-semibold">'+f[0]+'<input data-config-field="'+f[1]+'" maxlength="512" placeholder="'+f[2]+'" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('');
+ const defaults={wireguard:51820,openvpn:1194,ssh:22,vless:443,vmess:443,trojan:443};
+ document.getElementById('cfgPort').value=defaults[p];
+}
+function createSwiftConfig(){
+ const name=document.getElementById('cfgName').value.trim();
+ const host=document.getElementById('cfgHost').value.trim();
+ const port=Number(document.getElementById('cfgPort').value);
+ const protocol=document.getElementById('cfgProtocol').value;
+ const result=document.getElementById('cfgResult');
+ if(!name||!host||!Number.isInteger(port)||port<1||port>65535){result.textContent='Vérifie le nom, l’hôte et le port (1–65535).';return;}
+ if(!/^[a-zA-Z0-9.-]+$/.test(host)){result.textContent='Hôte invalide : utilise un nom DNS ou une adresse IP sans protocole.';return;}
+ const settings={};
+ document.querySelectorAll('[data-config-field]').forEach(el=>{if(el.value.trim())settings[el.dataset.configField]=el.value.trim();});
+ const config={format:'swiftsky',version:1,name:name,protocol:protocol,server:{host:host,port:port},settings:settings,status:'draft',credentialsRequired:true,createdAt:new Date().toISOString()};
+ const content=JSON.stringify(config,null,2);
+ if(!window.AndroidBridge||typeof AndroidBridge.saveConfig!=='function'){result.textContent='Enregistrement Android indisponible.';return;}
+ const saved=AndroidBridge.saveConfig(name,content);
+ if(saved.startsWith('OK:')){result.textContent='Configuration enregistrée : '+saved.substring(3)+'. Elle reste en brouillon jusqu’à l’ajout des identifiants et du moteur compatible.';log('Brouillon .swift enregistré : '+name);}
+ else{result.textContent=saved.replace('ERROR:','Erreur : ');}
+}
+
 function activatePass(){const code=document.getElementById('passInput').value.trim().toUpperCase();if(code==='SWIFT-2026-PRO'){isPro=true;document.getElementById('headerSwiftPassText').textContent='SwiftPass: PRO';document.getElementById('headerSwiftPassDot').className='w-1.5 h-1.5 rounded-full bg-emerald-400';toast('SwiftPass Pro active','success');log('SwiftPass Pro active.');}else{toast('Code invalide','error');}}
 function addServer(){const name=document.getElementById('newServerName').value.trim();const host=document.getElementById('newServerHost').value.trim();if(!name||!host){toast('Remplis les deux champs','error');return;}servers.push({name:name,host:host,ping:Math.floor(Math.random()*80+15),load:Math.floor(Math.random()*50+10),premium:false});renderServers();toast('Serveur ajoute','success');}
 renderServers();log('SwiftSky VPN initialise.');

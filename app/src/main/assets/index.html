@@ -76,6 +76,10 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
     <div class="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200">Cette première version enregistre un brouillon sans mot de passe, clé privée, UUID ni jeton. Les identifiants seront ajoutés ensuite avec un stockage sécurisé. Un fichier créé ne garantit pas qu'un serveur existe ni que la connexion soit opérationnelle.</div>
     <button onclick="createSwiftConfig()" class="mt-5 w-full sm:w-auto px-5 py-3 rounded-xl bg-cyan-500 text-slate-950 font-extrabold">Créer le fichier .swift</button>
     <p id="cfgResult" class="text-sm text-slate-300 mt-3" aria-live="polite"></p>
+    <div class="mt-7 border-t border-skyborder pt-5">
+      <div class="flex items-center justify-between gap-3"><h3 class="font-bold">Mes configurations enregistrées</h3><button onclick="loadSavedConfigs()" class="px-3 py-2 rounded-lg bg-skycard border border-skyborder text-xs font-semibold">Actualiser</button></div>
+      <div id="savedConfigs" class="mt-3 space-y-2"><p class="text-sm text-slate-500">Chargement…</p></div>
+    </div>
   </div>
 </section>
 <section id="tab-swiftpass" class="tabPanel hidden mt-4">
@@ -114,7 +118,7 @@ let servers=[
 let connected=false,connecting=false,isPro=false,seconds=0,timer=null,speedTimer=null;
 function toast(msg,type='info'){const c=document.getElementById('toastContainer');const el=document.createElement('div');el.className='pointer-events-auto px-4 py-3 rounded-xl text-sm font-semibold shadow-xl border '+(type==='success'?'bg-emerald-500/15 text-emerald-200 border-emerald-500/40':type==='error'?'bg-red-500/15 text-red-200 border-red-500/40':'bg-cyan-500/15 text-cyan-200 border-cyan-500/40');el.textContent=msg;c.appendChild(el);setTimeout(()=>el.remove(),3500);}
 function log(msg){const box=document.getElementById('logBox');box.innerHTML+='<div><span class="text-slate-500">['+new Date().toLocaleTimeString()+']</span> '+msg+'</div>';box.scrollTop=box.scrollHeight;}
-function switchTab(tab){document.querySelectorAll('.tabPanel').forEach(p=>p.classList.add('hidden'));document.getElementById('tab-'+tab).classList.remove('hidden');document.querySelectorAll('.tabBtn').forEach(b=>{const a=b.dataset.tab===tab;b.className='tabBtn px-4 py-2 rounded-xl text-sm font-semibold '+(a?'bg-cyan-500 text-white':'bg-skycard border border-skyborder');});}
+function switchTab(tab){document.querySelectorAll('.tabPanel').forEach(p=>p.classList.add('hidden'));document.getElementById('tab-'+tab).classList.remove('hidden');document.querySelectorAll('.tabBtn').forEach(b=>{const a=b.dataset.tab===tab;b.className='tabBtn px-4 py-2 rounded-xl text-sm font-semibold '+(a?'bg-cyan-500 text-white':'bg-skycard border border-skyborder');});if(tab==='create')loadSavedConfigs();}
 function renderServers(){document.getElementById('serverSelect').innerHTML=servers.map((s,i)=>'<option value="'+i+'">'+s.name+(s.premium?' Premium':'')+' - '+s.ping+'ms</option>').join('');document.getElementById('serverList').innerHTML=servers.map((s,i)=>'<div class="bg-skycard border border-skyborder rounded-2xl p-4"><div class="flex justify-between"><p class="font-bold">'+s.name+'</p><span class="text-xs font-bold '+(s.premium?'text-amber-300':'text-emerald-300')+'">'+(s.premium?'PREMIUM':'FREE')+'</span></div><p class="font-mono text-xs text-slate-400 mt-1">'+s.host+'</p><p class="text-xs mt-2">Ping: <b>'+s.ping+'ms</b> - Charge: <b>'+s.load+'%</b></p><button onclick="selectServer('+i+')" class="w-full mt-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 font-semibold text-sm">Choisir</button></div>').join('');document.getElementById('adminServerCount').textContent=servers.length;}
 function selectServer(i){const s=servers[i];if(s.premium&&!isPro){toast('Serveur Premium, active un SwiftPass','error');switchTab('swiftpass');return;}document.getElementById('serverSelect').value=i;switchTab('home');toast('Serveur: '+s.name,'success');}
 function toggleConnect(){
@@ -173,9 +177,36 @@ function createSwiftConfig(){
  else{result.textContent=saved.replace('ERROR:','Erreur : ');}
 }
 
+function loadSavedConfigs(){
+ const container=document.getElementById('savedConfigs');
+ if(!window.AndroidBridge||typeof AndroidBridge.listConfigs!=='function'){container.textContent='Liste indisponible sur cet appareil.';return;}
+ try{
+  const items=JSON.parse(AndroidBridge.listConfigs());
+  container.replaceChildren();
+  if(!items.length){const empty=document.createElement('p');empty.className='text-sm text-slate-500';empty.textContent='Aucun brouillon enregistré pour le moment.';container.appendChild(empty);return;}
+  items.forEach(item=>{
+   const card=document.createElement('div');card.className='rounded-xl bg-skynavy border border-skyborder p-3 flex items-center justify-between gap-3';
+   const details=document.createElement('div');details.className='min-w-0';
+   const title=document.createElement('p');title.className='font-semibold text-sm truncate';title.textContent=item.name;
+   const meta=document.createElement('p');meta.className='text-xs text-slate-400 font-mono mt-1 break-all';meta.textContent=item.protocol.toUpperCase()+' • '+item.host+':'+item.port+' • '+item.status;
+   const file=document.createElement('p');file.className='text-[10px] text-slate-500 mt-1';file.textContent=item.file;
+   details.append(title,meta,file);
+   const del=document.createElement('button');del.className='shrink-0 px-3 py-2 rounded-lg border border-red-500/30 text-red-300 text-xs';del.textContent='Supprimer';
+   del.onclick=()=>deleteSavedConfig(item.file);
+   card.append(details,del);container.appendChild(card);
+  });
+ }catch(error){container.textContent='Impossible de lire la liste des configurations.';}
+}
+function deleteSavedConfig(fileName){
+ if(!window.AndroidBridge||typeof AndroidBridge.deleteConfig!=='function')return;
+ if(!confirm('Supprimer ce brouillon ?'))return;
+ const result=AndroidBridge.deleteConfig(fileName);
+ if(result==='OK'){toast('Brouillon supprimé','success');loadSavedConfigs();}
+ else toast(result.replace('ERROR:',''),'error');
+}
 function activatePass(){const code=document.getElementById('passInput').value.trim().toUpperCase();if(code==='SWIFT-2026-PRO'){isPro=true;document.getElementById('headerSwiftPassText').textContent='SwiftPass: PRO';document.getElementById('headerSwiftPassDot').className='w-1.5 h-1.5 rounded-full bg-emerald-400';toast('SwiftPass Pro active','success');log('SwiftPass Pro active.');}else{toast('Code invalide','error');}}
 function addServer(){const name=document.getElementById('newServerName').value.trim();const host=document.getElementById('newServerHost').value.trim();if(!name||!host){toast('Remplis les deux champs','error');return;}servers.push({name:name,host:host,ping:Math.floor(Math.random()*80+15),load:Math.floor(Math.random()*50+10),premium:false});renderServers();toast('Serveur ajoute','success');}
-renderServers();log('SwiftSky VPN initialise.');
+renderServers();renderProtocolFields();log('SwiftSky VPN initialise.');
 </script>
 </body>
 </html>

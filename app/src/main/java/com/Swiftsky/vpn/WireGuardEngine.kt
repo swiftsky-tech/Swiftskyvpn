@@ -31,11 +31,17 @@ object WireGuardEngine {
                 val server = document.optJSONObject("server")
                     ?: throw IllegalArgumentException("Adresse du serveur absente.")
                 val settings = document.optJSONObject("settings") ?: JSONObject()
-                val host = server.optString("host").trim()
+                fun oneLine(value: String, field: String): String {
+                    val cleaned = value.trim()
+                    if (cleaned.isBlank() || cleaned.contains('\n') || cleaned.contains('\r'))
+                        throw IllegalArgumentException("Champ $field invalide.")
+                    return cleaned
+                }
+                val host = oneLine(server.optString("host"), "hôte")
                 val port = server.optInt("port", 0)
-                val privateKey = credentials.optString("privateKey").trim()
-                val peerPublicKey = settings.optString("peerPublicKey").trim()
-                val address = settings.optString("address").trim()
+                val privateKey = oneLine(credentials.optString("privateKey"), "clé privée")
+                val peerPublicKey = oneLine(settings.optString("peerPublicKey"), "clé publique")
+                val address = oneLine(settings.optString("address"), "adresse locale")
                 if (host.isBlank() || port !in 1..65535)
                     throw IllegalArgumentException("Adresse ou port du serveur invalide.")
                 if (privateKey.isBlank() || peerPublicKey.isBlank() || address.isBlank())
@@ -43,12 +49,19 @@ object WireGuardEngine {
 
                 val endpointHost = if (host.contains(":") && !host.startsWith("[")) "[$host]" else host
                 val allowedIps = settings.optString("allowedIPs", "0.0.0.0/0, ::/0").ifBlank { "0.0.0.0/0, ::/0" }
+                if (!allowedIps.matches(Regex("[0-9a-fA-F:./, \\t]+")))
+                    throw IllegalArgumentException("Réseaux autorisés invalides.")
+                val dns = settings.optString("dns")
+                if (dns.isNotBlank() && !dns.matches(Regex("[0-9a-fA-F:., \\t]+")))
+                    throw IllegalArgumentException("DNS invalide.")
                 val keepalive = settings.optString("persistentKeepalive", "25").ifBlank { "25" }
+                if (keepalive.toIntOrNull() !in 0..65535)
+                    throw IllegalArgumentException("Keepalive invalide.")
                 val configText = buildString {
                     appendLine("[Interface]")
                     appendLine("PrivateKey = $privateKey")
                     appendLine("Address = $address")
-                    settings.optString("dns").takeIf { it.isNotBlank() }?.let { appendLine("DNS = $it") }
+                    dns.takeIf { it.isNotBlank() }?.let { appendLine("DNS = $it") }
                     appendLine()
                     appendLine("[Peer]")
                     appendLine("PublicKey = $peerPublicKey")

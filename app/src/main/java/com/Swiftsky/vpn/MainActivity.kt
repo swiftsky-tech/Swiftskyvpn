@@ -2,6 +2,7 @@ package com.swiftsky.vpn
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.net.VpnService
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.webkit.JavascriptInterface
@@ -20,6 +21,11 @@ import javax.crypto.spec.GCMParameterSpec
 import android.util.Base64
 
 class MainActivity : AppCompatActivity() {
+    private lateinit var appWebView: WebView
+    private lateinit var bridge: Bridge
+    private var pendingWireGuardConfig: String? = null
+    private val vpnPermissionRequest = 7401
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,13 +35,84 @@ class MainActivity : AppCompatActivity() {
         webView.webChromeClient = WebChromeClient()
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
-        webView.addJavascriptInterface(Bridge(), "AndroidBridge")
+        bridge = Bridge()
+        appWebView = webView
+        webView.addJavascriptInterface(bridge, "AndroidBridge")
 
         setContentView(webView)
         webView.loadUrl("file:///android_asset/index.html")
     }
 
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == vpnPermissionRequest) {
+            val fileName = pendingWireGuardConfig
+            pendingWireGuardConfig = null
+            if (resultCode == RESULT_OK && fileName != null) activateWireGuard(fileName)
+            else notifyVpnResult(false, "Autorisation VPN refusée.")
+        }
+    }
+
+    private fun beginWireGuard(fileName: String) {
+        val permissionIntent = VpnService.prepare(this)
+        if (permissionIntent != null) {
+            pendingWireGuardConfig = fileName
+            startActivityForResult(permissionIntent, vpnPermissionRequest)
+        } else activateWireGuard(fileName)
+    }
+
+    private fun activateWireGuard(fileName: String) {
+        try {
+            if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) {
+                notifyVpnResult(false, "Nom de configuration invalide.")
+                return
+            }
+            val directory = File(filesDir, "configs").canonicalFile
+            val configFile = File(directory, fileName).canonicalFile
+            if (configFile.parentFile != directory || !configFile.isFile) {
+                notifyVpnResult(false, "Configuration introuvable.")
+                return
+            }
+            val document = JSONObject(configFile.readText(Charsets.UTF_8))
+            if (document.optString("protocol") != "wireguard") {
+                notifyVpnResult(false, "Ce protocole n’est pas encore connecté. WireGuard est le premier moteur intégré.")
+                return
+            }
+            val credentials = bridge.readCredentials(fileName)
+            if (credentials == null || credentials.optString("privateKey").isBlank()) {
+                notifyVpnResult(false, "Clé privée WireGuard absente. Enregistre-la dans la configuration.")
+                return
+            }
+            WireGuardEngine.connect(this, document, credentials) { success, message ->
+                notifyVpnResult(success, message)
+            }
+        } catch (_: Exception) {
+            notifyVpnResult(false, "Impossible de charger cette configuration.")
+        }
+    }
+
+    private fun notifyVpnResult(connected: Boolean, message: String) {
+        runOnUiThread {
+            appWebView.evaluateJavascript("window.onNativeVpnResult(${JSONObject.quote(message)}, $connected)", null)
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     inner class Bridge {
+        @JavascriptInterface
+        fun connectConfig(fileName: String): String {
+            if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\\\.swift"))) return "ERROR:Nom de fichier invalide."
+            runOnUiThread { beginWireGuard(fileName) }
+            return "PENDING"
+        }
+
+        @JavascriptInterface
+        fun disconnectVpn(): String {
+            WireGuardEngine.disconnect { success, message -> notifyVpnResult(false, message) }
+            return "PENDING"
+        }
+
         @JavascriptInterface
         fun saveConfig(name: String, content: String): String {
             return try {
@@ -157,7 +234,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        private fun readCredentials(fileName: String): JSONObject? {
+        fun readCredentials(fileName: String): JSONObject? {
             if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) return null
             return try {
                 val directory = File(filesDir, "configs").canonicalFile

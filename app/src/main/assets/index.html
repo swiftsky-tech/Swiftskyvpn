@@ -107,19 +107,12 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
 </section>
 </div>
 <script>
-let servers=[
- {name:'France - Paris',host:'fr1.swiftsky.net',ping:28,load:42,premium:false},
- {name:'Allemagne - Francfort',host:'de1.swiftsky.net',ping:35,load:61,premium:false},
- {name:'Pays-Bas - Amsterdam',host:'nl1.swiftsky.net',ping:31,load:38,premium:true},
- {name:'USA - New York',host:'us1.swiftsky.net',ping:89,load:54,premium:true},
- {name:'Singapour',host:'sg1.swiftsky.net',ping:142,load:29,premium:true},
- {name:'Cameroun - Douala',host:'cm1.swiftsky.net',ping:18,load:22,premium:false}
-];
+let servers=[];
 let connected=false,connecting=false,isPro=false,seconds=0,timer=null,speedTimer=null;
 function toast(msg,type='info'){const c=document.getElementById('toastContainer');const el=document.createElement('div');el.className='pointer-events-auto px-4 py-3 rounded-xl text-sm font-semibold shadow-xl border '+(type==='success'?'bg-emerald-500/15 text-emerald-200 border-emerald-500/40':type==='error'?'bg-red-500/15 text-red-200 border-red-500/40':'bg-cyan-500/15 text-cyan-200 border-cyan-500/40');el.textContent=msg;c.appendChild(el);setTimeout(()=>el.remove(),3500);}
 function log(msg){const box=document.getElementById('logBox');box.innerHTML+='<div><span class="text-slate-500">['+new Date().toLocaleTimeString()+']</span> '+msg+'</div>';box.scrollTop=box.scrollHeight;}
 function switchTab(tab){document.querySelectorAll('.tabPanel').forEach(p=>p.classList.add('hidden'));document.getElementById('tab-'+tab).classList.remove('hidden');document.querySelectorAll('.tabBtn').forEach(b=>{const a=b.dataset.tab===tab;b.className='tabBtn px-4 py-2 rounded-xl text-sm font-semibold '+(a?'bg-cyan-500 text-white':'bg-skycard border border-skyborder');});if(tab==='create')loadSavedConfigs();}
-function renderServers(){document.getElementById('serverSelect').innerHTML=servers.map((s,i)=>'<option value="'+i+'">'+s.name+(s.premium?' Premium':'')+' - '+s.ping+'ms</option>').join('');document.getElementById('serverList').innerHTML=servers.map((s,i)=>'<div class="bg-skycard border border-skyborder rounded-2xl p-4"><div class="flex justify-between"><p class="font-bold">'+s.name+'</p><span class="text-xs font-bold '+(s.premium?'text-amber-300':'text-emerald-300')+'">'+(s.premium?'PREMIUM':'FREE')+'</span></div><p class="font-mono text-xs text-slate-400 mt-1">'+s.host+'</p><p class="text-xs mt-2">Ping: <b>'+s.ping+'ms</b> - Charge: <b>'+s.load+'%</b></p><button onclick="selectServer('+i+')" class="w-full mt-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 font-semibold text-sm">Choisir</button></div>').join('');document.getElementById('adminServerCount').textContent=servers.length;}
+function renderServers(){const select=document.getElementById('serverSelect');select.replaceChildren();if(!servers.length){const option=document.createElement('option');option.textContent='Aucun serveur configuré';option.value='';select.appendChild(option);document.getElementById('serverList').innerHTML='<div class="sm:col-span-2 lg:col-span-3 bg-skycard border border-skyborder rounded-2xl p-5 text-sm text-slate-400">Aucun serveur réel n’est configuré. Ajoute l’adresse d’un serveur que tu possèdes dans l’onglet Admin, ou crée une configuration .swift.</div>';}else{servers.forEach((s,i)=>{const option=document.createElement('option');option.value=i;option.textContent=s.name+' — '+s.host;select.appendChild(option);});document.getElementById('serverList').innerHTML=servers.map((s,i)=>'<div class="bg-skycard border border-skyborder rounded-2xl p-4"><p class="font-bold">'+s.name+'</p><p class="font-mono text-xs text-slate-400 mt-1">'+s.host+'</p><p class="text-xs text-slate-500 mt-2">Serveur ajouté manuellement • disponibilité non vérifiée</p><button onclick="selectServer('+i+')" class="w-full mt-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 font-semibold text-sm">Choisir</button></div>').join('');}document.getElementById('adminServerCount').textContent=servers.length;}
 function selectServer(i){const s=servers[i];if(s.premium&&!isPro){toast('Serveur Premium, active un SwiftPass','error');switchTab('swiftpass');return;}document.getElementById('serverSelect').value=i;switchTab('home');toast('Serveur: '+s.name,'success');}
 function toggleConnect(){
  const serverIndex=Number(document.getElementById('serverSelect').value||0);
@@ -205,7 +198,7 @@ function deleteSavedConfig(fileName){
  else toast(result.replace('ERROR:',''),'error');
 }
 function activatePass(){const code=document.getElementById('passInput').value.trim().toUpperCase();if(code==='SWIFT-2026-PRO'){isPro=true;document.getElementById('headerSwiftPassText').textContent='SwiftPass: PRO';document.getElementById('headerSwiftPassDot').className='w-1.5 h-1.5 rounded-full bg-emerald-400';toast('SwiftPass Pro active','success');log('SwiftPass Pro active.');}else{toast('Code invalide','error');}}
-function addServer(){const name=document.getElementById('newServerName').value.trim();const host=document.getElementById('newServerHost').value.trim();if(!name||!host){toast('Remplis les deux champs','error');return;}servers.push({name:name,host:host,ping:Math.floor(Math.random()*80+15),load:Math.floor(Math.random()*50+10),premium:false});renderServers();toast('Serveur ajoute','success');}
+function addServer(){const name=document.getElementById('newServerName').value.trim();const host=document.getElementById('newServerHost').value.trim();if(!name||!host){toast('Remplis les deux champs','error');return;}servers.push({name:name,host:host,premium:false});renderServers();toast('Serveur ajoute','success');}
 renderServers();renderProtocolFields();log('SwiftSky VPN initialise.');
 </script>
 </body>

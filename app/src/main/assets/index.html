@@ -200,7 +200,7 @@ function loadSavedConfigs(){
    const card=document.createElement('div');card.className='rounded-xl bg-skynavy border border-skyborder p-3 flex items-center justify-between gap-3';
    const details=document.createElement('div');details.className='min-w-0';
    const title=document.createElement('p');title.className='font-semibold text-sm truncate';title.textContent=item.name;
-   const meta=document.createElement('p');meta.className='text-xs text-slate-400 font-mono mt-1 break-all';meta.textContent=item.protocol.toUpperCase()+' • '+item.host+':'+item.port+' • '+item.status;
+   const meta=document.createElement('p');meta.className='text-xs text-slate-400 font-mono mt-1 break-all';meta.textContent=item.protocol.toUpperCase()+' • '+item.host+':'+item.port+' • '+item.status+' • '+(item.hasCredentials?'identifiants chiffrés':'sans identifiants');
    const file=document.createElement('p');file.className='text-[10px] text-slate-500 mt-1';file.textContent=item.file;
    details.append(title,meta,file);
    const del=document.createElement('button');del.className='shrink-0 px-3 py-2 rounded-lg border border-red-500/30 text-red-300 text-xs';del.textContent='Supprimer';

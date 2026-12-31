@@ -132,6 +132,15 @@ class MainActivity : AppCompatActivity() {
                 }
                 val credentials = JSONObject(credentialsJson)
                 if (credentials.length() == 0) return "ERROR:Aucun identifiant renseigné."
+                val allowedCredentialKeys = setOf("password", "privateKey", "uuid", "token", "username")
+                val credentialKeys = credentials.keys()
+                while (credentialKeys.hasNext()) {
+                    val key = credentialKeys.next()
+                    val value = credentials.opt(key)
+                    if (key !in allowedCredentialKeys || value !is String || value.isBlank() || value.length > 8192) {
+                        return "ERROR:Champ d’identifiant non valide."
+                    }
+                }
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.ENCRYPT_MODE, credentialKey())
                 val encrypted = cipher.doFinal(credentials.toString().toByteArray(Charsets.UTF_8))

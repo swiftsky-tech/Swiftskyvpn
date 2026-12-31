@@ -167,6 +167,7 @@ class MainActivity : AppCompatActivity() {
                                 put("host", server.optString("host", ""))
                                 put("port", server.optInt("port", 0))
                                 put("status", document.optString("status", "unknown"))
+                                put("hasCredentials", File(directory, file.name.removeSuffix(".swift") + ".secrets").isFile)
                             })
                         } catch (_: Exception) {
                             // Ignore malformed files rather than exposing their contents.

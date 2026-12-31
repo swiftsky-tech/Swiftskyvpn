@@ -55,7 +55,7 @@ object WireGuardEngine {
                 if (dns.isNotBlank() && !dns.matches(Regex("[0-9a-fA-F:., \\t]+")))
                     throw IllegalArgumentException("DNS invalide.")
                 val keepalive = settings.optString("persistentKeepalive", "25").ifBlank { "25" }
-                if (keepalive.toIntOrNull() !in 0..65535)
+                if (keepalive.toIntOrNull()?.let { it in 0..65535 } != true)
                     throw IllegalArgumentException("Keepalive invalide.")
                 val configText = buildString {
                     appendLine("[Interface]")

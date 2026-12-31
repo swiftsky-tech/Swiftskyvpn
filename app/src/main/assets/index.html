@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="fr" class="dark">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -50,11 +50,8 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
     <p id="timerText" class="text-xs font-mono text-cyan-300 mt-1">00:00:00</p>
   </div>
   <div class="bg-skycard/80 border border-skyborder rounded-2xl p-6 space-y-4">
-    <div><label class="text-xs text-slate-400 font-semibold">SERVEUR</label><select id="serverSelect" class="w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-2.5"></select></div>
-    <div><label class="text-xs text-slate-400 font-semibold">PROTOCOLE</label>
-      <select id="protocolSelect" class="w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-2.5">
-        <option>WireGuard</option><option>OpenVPN UDP</option><option>OpenVPN TCP</option><option>VLESS + Reality</option><option>VMess WS</option><option>Trojan</option><option>SSH Tunnel</option>
-      </select></div>
+    <div><label class="text-xs text-slate-400 font-semibold">CONFIGURATION .SWIFT</label><select id="configSelect" class="w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-2.5"><option value="">Aucune configuration</option></select><select id="serverSelect" class="hidden"></select></div>
+    <div class="rounded-xl bg-skynavy p-3"><p class="text-xs text-slate-400">MOTEUR DISPONIBLE</p><p class="font-semibold text-cyan-300 mt-1">WireGuard</p><p class="text-xs text-slate-500 mt-1">Les autres protocoles restent en préparation.</p></div>
     <div class="grid grid-cols-2 gap-3 text-center">
       <div class="bg-skynavy rounded-xl p-3"><p class="text-xs text-slate-400">Download</p><p id="downSpeed" class="font-mono font-bold text-emerald-300">0 Mbps</p></div>
       <div class="bg-skynavy rounded-xl p-3"><p class="text-xs text-slate-400">Upload</p><p id="upSpeed" class="font-mono font-bold text-cyan-300">0 Mbps</p></div>
@@ -113,28 +110,23 @@ function switchTab(tab){document.querySelectorAll('.tabPanel').forEach(p=>p.clas
 function renderServers(){const select=document.getElementById('serverSelect');select.replaceChildren();if(!servers.length){const option=document.createElement('option');option.textContent='Aucun serveur configuré';option.value='';select.appendChild(option);document.getElementById('serverList').innerHTML='<div class="sm:col-span-2 lg:col-span-3 bg-skycard border border-skyborder rounded-2xl p-5 text-sm text-slate-400">Aucun serveur réel n’est configuré. Ajoute l’adresse d’un serveur que tu possèdes dans l’onglet Admin, ou crée une configuration .swift.</div>';}else{servers.forEach((s,i)=>{const option=document.createElement('option');option.value=i;option.textContent=s.name+' — '+s.host;select.appendChild(option);});document.getElementById('serverList').innerHTML=servers.map((s,i)=>'<div class="bg-skycard border border-skyborder rounded-2xl p-4"><p class="font-bold">'+s.name+'</p><p class="font-mono text-xs text-slate-400 mt-1">'+s.host+'</p><p class="text-xs text-slate-500 mt-2">Serveur ajouté manuellement • disponibilité non vérifiée</p><button onclick="selectServer('+i+')" class="w-full mt-3 py-2 rounded-xl bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 font-semibold text-sm">Choisir</button></div>').join('');}document.getElementById('adminServerCount').textContent=servers.length;}
 function selectServer(i){const s=servers[i];if(s.premium&&!isPro){toast('Serveur Premium, active un SwiftPass','error');switchTab('swiftpass');return;}document.getElementById('serverSelect').value=i;switchTab('home');toast('Serveur: '+s.name,'success');}
 function toggleConnect(){
- const serverIndex=Number(document.getElementById('serverSelect').value||0);
- const s=servers[serverIndex];
- const proto=document.getElementById('protocolSelect').value;
- if(!s){toast('Aucun serveur sélectionné','error');return;}
- if(s.premium&&!isPro){toast('Ce serveur demande SwiftPass Pro','error');switchTab('swiftpass');return;}
- if(!window.AndroidBridge){toast('Pont Android indisponible','error');return;}
- if(connected){
-  connected=false;
-  AndroidBridge.onDisconnectClicked();
-  document.getElementById('connectBtn').className='relative w-36 h-36 rounded-full bg-slate-700 font-extrabold';
-  document.getElementById('connectBtn').textContent='CONNECT';
-  document.getElementById('statusText').textContent='Déconnecté';
-  document.getElementById('ipText').textContent='IP: --';
-  document.getElementById('downSpeed').textContent='0 Mbps';
-  document.getElementById('upSpeed').textContent='0 Mbps';
-  log('Demande de déconnexion envoyée.');
-  return;
- }
- AndroidBridge.onConnectClicked(s.name,proto);
- log('Demande de connexion refusée : moteur VPN non intégré.');
- toast('Le moteur VPN n’est pas encore intégré. Aucune connexion n’a été établie.','error');
+ if(connected){AndroidBridge.disconnectVpn();return;}
+ const fileName=document.getElementById('configSelect').value;
+ if(!fileName){toast('Crée ou sélectionne une configuration .swift','error');return;}
+ if(!window.AndroidBridge||typeof AndroidBridge.connectConfig!=='function'){toast('Moteur Android indisponible','error');return;}
+ const result=AndroidBridge.connectConfig(fileName);
+ if(result.startsWith('ERROR:'))toast(result.replace('ERROR:',''),'error');
+ else{document.getElementById('statusText').textContent='Autorisation / connexion en cours…';log('Demande de connexion WireGuard envoyée au moteur natif.');}
 }
+window.onNativeVpnResult=function(message,isConnected){
+ connected=!!isConnected;
+ const button=document.getElementById('connectBtn');
+ button.textContent=connected?'DISCONNECT':'CONNECT';
+ button.className='relative w-36 h-36 rounded-full font-extrabold '+(connected?'bg-emerald-600 pulse-connected':'bg-slate-700');
+ document.getElementById('statusText').textContent=connected?'Connecté':'Déconnecté';
+ document.getElementById('ipText').textContent=connected?'Tunnel WireGuard actif':'IP: --';
+ toast(message,connected?'success':'error');log(message);
+};
 
 function renderProtocolFields(){
  const p=document.getElementById('cfgProtocol').value;
@@ -194,6 +186,8 @@ function loadSavedConfigs(){
  if(!window.AndroidBridge||typeof AndroidBridge.listConfigs!=='function'){container.textContent='Liste indisponible sur cet appareil.';return;}
  try{
   const items=JSON.parse(AndroidBridge.listConfigs());
+  const selector=document.getElementById('configSelect');
+  if(selector){const previous=selector.value;selector.replaceChildren();const emptyOption=document.createElement('option');emptyOption.value='';emptyOption.textContent='Choisir une configuration';selector.appendChild(emptyOption);items.forEach(item=>{const option=document.createElement('option');option.value=item.file;option.textContent=item.name+' — '+item.protocol.toUpperCase();selector.appendChild(option);});if(items.some(item=>item.file===previous))selector.value=previous;}
   container.replaceChildren();
   if(!items.length){const empty=document.createElement('p');empty.className='text-sm text-slate-500';empty.textContent='Aucun brouillon enregistré pour le moment.';container.appendChild(empty);return;}
   items.forEach(item=>{
@@ -218,7 +212,7 @@ function deleteSavedConfig(fileName){
 }
 function activatePass(){toast('SwiftPass nécessite un service de licences connecté.','error');}
 function addServer(){const name=document.getElementById('newServerName').value.trim();const host=document.getElementById('newServerHost').value.trim();if(!name||!host){toast('Remplis les deux champs','error');return;}servers.push({name:name,host:host,premium:false});renderServers();toast('Serveur ajoute','success');}
-renderServers();renderProtocolFields();log('SwiftSky VPN initialise.');
+renderServers();renderProtocolFields();loadSavedConfigs();log('SwiftSky VPN initialisé. Aucun serveur n’est fourni par l’application.');
 </script>
 </body>
 </html>

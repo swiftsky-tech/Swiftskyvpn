@@ -109,7 +109,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun disconnectVpn(): String {
-            WireGuardEngine.disconnect { success, message -> notifyVpnResult(!success, message) }
+            WireGuardEngine.disconnect { isConnected, message -> notifyVpnResult(isConnected, message) }
             return "PENDING"
         }
 

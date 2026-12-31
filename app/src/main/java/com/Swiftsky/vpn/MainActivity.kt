@@ -148,6 +148,26 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        private fun readCredentials(fileName: String): JSONObject? {
+            if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) return null
+            return try {
+                val directory = File(filesDir, "configs").canonicalFile
+                val configFile = File(directory, fileName).canonicalFile
+                if (configFile.parentFile != directory || !configFile.isFile) return null
+                val secretFile = File(directory, fileName.removeSuffix(".swift") + ".secrets")
+                if (!secretFile.isFile) return null
+                val payload = JSONObject(secretFile.readText(Charsets.UTF_8))
+                if (payload.optInt("version", -1) != 1) return null
+                val iv = Base64.decode(payload.getString("iv"), Base64.NO_WRAP)
+                val ciphertext = Base64.decode(payload.getString("ciphertext"), Base64.NO_WRAP)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, credentialKey(), GCMParameterSpec(128, iv))
+                JSONObject(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         @JavascriptInterface
         fun listConfigs(): String {
             return try {

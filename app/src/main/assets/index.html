@@ -85,16 +85,14 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
 <section id="tab-swiftpass" class="tabPanel hidden mt-4">
   <div class="bg-skycard/80 border border-amber-500/30 rounded-2xl p-6">
     <h2 class="text-xl font-extrabold text-amber-300">SwiftPass</h2>
-    <p class="text-sm text-slate-400 mt-1">Entre un code pour débloquer les serveurs Premium.</p>
-    <div class="flex gap-2 mt-4"><input id="passInput" placeholder="SWIFT-XXXX-XXXX" class="flex-1 bg-skynavy border border-skyborder rounded-xl px-3 py-2.5 font-mono uppercase"><button onclick="activatePass()" class="px-5 py-2.5 rounded-xl bg-amber-500 text-black font-bold">Activer</button></div>
-    <p class="text-xs text-slate-500 mt-3">Code de test : <span class="font-mono text-amber-300">SWIFT-2026-PRO</span></p>
+    <p class="text-sm text-slate-300 mt-2">L’activation SwiftPass n’est pas encore reliée à un service de comptes ou de licences.</p>
+    <p class="text-xs text-slate-500 mt-3">Aucun code de démonstration n’est accepté et aucun accès Premium n’est simulé dans cette version.</p>
   </div>
 </section>
 <section id="tab-admin" class="tabPanel hidden mt-4">
-  <div class="grid sm:grid-cols-3 gap-3">
-    <div class="bg-skycard border border-skyborder rounded-2xl p-5"><p class="text-xs text-slate-400">Utilisateurs</p><p class="text-2xl font-extrabold">1,284</p></div>
-    <div class="bg-skycard border border-skyborder rounded-2xl p-5"><p class="text-xs text-slate-400">Serveurs actifs</p><p class="text-2xl font-extrabold" id="adminServerCount">6</p></div>
-    <div class="bg-skycard border border-skyborder rounded-2xl p-5"><p class="text-xs text-slate-400">SwiftPass actifs</p><p class="text-2xl font-extrabold">342</p></div>
+  <div class="grid sm:grid-cols-2 gap-3">
+    <div class="bg-skycard border border-skyborder rounded-2xl p-5"><p class="text-xs text-slate-400">Serveurs ajoutés sur cet écran</p><p class="text-2xl font-extrabold" id="adminServerCount">0</p><p class="text-xs text-slate-500 mt-1">Liste locale, non synchronisée.</p></div>
+    <div class="bg-skycard border border-skyborder rounded-2xl p-5"><p class="text-xs text-slate-400">Backend administrateur</p><p class="text-lg font-extrabold text-amber-300">Non configuré</p><p class="text-xs text-slate-500 mt-1">Pas de comptes ni de statistiques serveur réels.</p></div>
   </div>
   <div class="bg-skycard border border-skyborder rounded-2xl p-5 mt-4">
     <h3 class="font-bold mb-3">Ajouter un serveur</h3>
@@ -197,7 +195,7 @@ function deleteSavedConfig(fileName){
  if(result==='OK'){toast('Brouillon supprimé','success');loadSavedConfigs();}
  else toast(result.replace('ERROR:',''),'error');
 }
-function activatePass(){const code=document.getElementById('passInput').value.trim().toUpperCase();if(code==='SWIFT-2026-PRO'){isPro=true;document.getElementById('headerSwiftPassText').textContent='SwiftPass: PRO';document.getElementById('headerSwiftPassDot').className='w-1.5 h-1.5 rounded-full bg-emerald-400';toast('SwiftPass Pro active','success');log('SwiftPass Pro active.');}else{toast('Code invalide','error');}}
+function activatePass(){toast('SwiftPass nécessite un service de licences connecté.','error');}
 function addServer(){const name=document.getElementById('newServerName').value.trim();const host=document.getElementById('newServerHost').value.trim();if(!name||!host){toast('Remplis les deux champs','error');return;}servers.push({name:name,host:host,premium:false});renderServers();toast('Serveur ajoute','success');}
 renderServers();renderProtocolFields();log('SwiftSky VPN initialise.');
 </script>

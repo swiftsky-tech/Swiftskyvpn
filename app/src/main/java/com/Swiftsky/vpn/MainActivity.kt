@@ -24,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appWebView: WebView
     private lateinit var bridge: Bridge
     private var pendingWireGuardConfig: String? = null
+    @Volatile private var activeProtocol: String? = null
     private val vpnPermissionRequest = 7401
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -51,6 +52,28 @@ class MainActivity : AppCompatActivity() {
             pendingWireGuardConfig = null
             if (resultCode == RESULT_OK && fileName != null) activateWireGuard(fileName)
             else notifyVpnResult(false, "Autorisation VPN refusée.")
+        }
+    }
+
+    private fun beginConnection(fileName: String) {
+        try {
+            if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) {
+                notifyVpnResult(false, "Nom de configuration invalide.")
+                return
+            }
+            val directory = File(filesDir, "configs").canonicalFile
+            val configFile = File(directory, fileName).canonicalFile
+            if (configFile.parentFile != directory || !configFile.isFile) {
+                notifyVpnResult(false, "Configuration introuvable.")
+                return
+            }
+            when (JSONObject(configFile.readText(Charsets.UTF_8)).optString("protocol")) {
+                "wireguard" -> beginWireGuard(fileName)
+                "ssh" -> activateSsh(fileName)
+                else -> notifyVpnResult(false, "Moteur non intégré pour ce protocole. WireGuard et SSH sont disponibles.")
+            }
+        } catch (_: Exception) {
+            notifyVpnResult(false, "Impossible de charger cette configuration.")
         }
     }
 
@@ -85,6 +108,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             WireGuardEngine.connect(this, document, credentials) { success, message ->
+                if (success) activeProtocol = "wireguard"
                 notifyVpnResult(success, message)
             }
         } catch (_: Exception) {
@@ -92,7 +116,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun activateSsh(fileName: String) {
+        try {
+            val directory = File(filesDir, "configs").canonicalFile
+            val configFile = File(directory, fileName).canonicalFile
+            if (configFile.parentFile != directory || !configFile.isFile) {
+                notifyVpnResult(false, "Configuration SSH introuvable.")
+                return
+            }
+            val document = JSONObject(configFile.readText(Charsets.UTF_8))
+            if (document.optString("protocol") != "ssh") {
+                notifyVpnResult(false, "Cette configuration n’est pas SSH.")
+                return
+            }
+            val credentials = bridge.readCredentials(fileName)
+            if (credentials == null) {
+                notifyVpnResult(false, "Identifiants SSH absents. Enregistre le mot de passe ou la clé privée.")
+                return
+            }
+            SshEngine.connect(document, credentials) { success, message ->
+                if (success) activeProtocol = "ssh"
+                notifyVpnResult(success, message)
+            }
+        } catch (_: Exception) {
+            notifyVpnResult(false, "Impossible de charger cette configuration SSH.")
+        }
+    }
+
     private fun notifyVpnResult(connected: Boolean, message: String) {
+        if (!connected) activeProtocol = null
         runOnUiThread {
             appWebView.evaluateJavascript("window.onNativeVpnResult(${JSONObject.quote(message)}, $connected)", null)
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -103,13 +155,17 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun connectConfig(fileName: String): String {
             if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) return "ERROR:Nom de fichier invalide."
-            runOnUiThread { beginWireGuard(fileName) }
+            runOnUiThread { beginConnection(fileName) }
             return "PENDING"
         }
 
         @JavascriptInterface
         fun disconnectVpn(): String {
-            WireGuardEngine.disconnect { isConnected, message -> notifyVpnResult(isConnected, message) }
+            if (activeProtocol == "ssh") {
+                SshEngine.disconnect { isConnected, message -> notifyVpnResult(isConnected, message) }
+            } else {
+                WireGuardEngine.disconnect { isConnected, message -> notifyVpnResult(isConnected, message) }
+            }
             return "PENDING"
         }
 

@@ -68,7 +68,8 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
     </div>
     <div id="protocolFields" class="grid sm:grid-cols-2 gap-3 mt-3"></div>
     <div class="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-200">Les identifiants ci-dessous sont chiffrés sur l’appareil avec une clé Android Keystore. Ils ne sont pas inclus dans le fichier .swift en clair. Un fichier créé ne garantit pas qu'un serveur existe ni que la connexion soit opérationnelle.</div>
-    <button onclick="createSwiftConfig()" class="mt-5 w-full sm:w-auto px-5 py-3 rounded-xl bg-cyan-500 text-slate-950 font-extrabold">Créer le fichier .swift</button>
+    <div class="mt-5 flex flex-wrap gap-2"><button id="saveConfigButton" onclick="createSwiftConfig()" class="px-5 py-3 rounded-xl bg-cyan-500 text-slate-950 font-extrabold">Créer le fichier .swift</button><button id="cancelEditButton" onclick="cancelConfigEdit()" class="hidden px-4 py-3 rounded-xl border border-skyborder text-slate-200 font-semibold">Annuler la modification</button></div>
+    <div class="mt-3 flex flex-wrap gap-2"><button onclick="document.getElementById('swiftImportInput').click()" class="px-4 py-2 rounded-xl border border-skyborder text-sm font-semibold">Importer .swift</button><input id="swiftImportInput" type="file" accept=".swift,application/json,text/plain" class="hidden" onchange="importSwiftConfig(this)"></div>
     <p id="cfgResult" class="text-sm text-slate-300 mt-3" aria-live="polite"></p>
     <div class="mt-7 border-t border-skyborder pt-5">
       <div class="flex items-center justify-between gap-3"><h3 class="font-bold">Mes configurations enregistrées</h3><button onclick="loadSavedConfigs()" class="px-3 py-2 rounded-lg bg-skycard border border-skyborder text-xs font-semibold">Actualiser</button></div>
@@ -165,6 +166,20 @@ function updateSshPayloadVisibility(){
  const responseMode=document.querySelector('[data-config-field="payloadResponseMode"]')?.closest('label');
  [payload,proxyHost,proxyPort,responseMode].forEach(el=>{if(el)el.classList.toggle('hidden',mode!=='payload');});
 }
+let editingConfigFile=null;
+function cancelConfigEdit(){editingConfigFile=null;document.getElementById('saveConfigButton').textContent='Créer le fichier .swift';document.getElementById('cancelEditButton').classList.add('hidden');document.getElementById('cfgResult').textContent='Modification annulée.';}
+function importSwiftConfig(input){
+ const file=input.files&&input.files[0];if(!file)return;
+ if(file.size>65536){toast('Fichier trop volumineux (64 Ko maximum).','error');input.value='';return;}
+ const reader=new FileReader();reader.onload=()=>{try{const doc=JSON.parse(String(reader.result));if(doc.format!=='swiftsky'||doc.version!==1||!doc.server||!doc.protocol)throw new Error('Format .swift non reconnu.');if(!window.AndroidBridge||typeof AndroidBridge.importConfig!=='function')throw new Error('Import Android indisponible.');const result=AndroidBridge.importConfig(file.name,String(reader.result));if(!result.startsWith('OK:'))throw new Error(result.replace('ERROR:',''));toast('Configuration importée. Ouvre-la avec Modifier pour vérifier ses paramètres.','success');loadSavedConfigs();}catch(e){toast(e.message||'Import impossible.','error');}input.value='';};reader.onerror=()=>{toast('Lecture du fichier impossible.','error');input.value='';};reader.readAsText(file);
+}
+function editSavedConfig(fileName){
+ if(!window.AndroidBridge||typeof AndroidBridge.getConfig!=='function'){toast('Lecture indisponible.','error');return;}
+ try{const raw=AndroidBridge.getConfig(fileName);if(raw.startsWith('ERROR:'))throw new Error(raw.substring(6));const doc=JSON.parse(raw);editingConfigFile=fileName;document.getElementById('cfgName').value=doc.name||'';document.getElementById('cfgProtocol').value=doc.protocol||'ssh';document.getElementById('cfgHost').value=(doc.server||{}).host||'';document.getElementById('cfgPort').value=(doc.server||{}).port||'';renderProtocolFields();Object.entries(doc.settings||{}).forEach(([key,value])=>{const el=document.querySelector('[data-config-field="'+key+'"]');if(el)el.value=String(value);});updateSshPayloadVisibility();document.getElementById('saveConfigButton').textContent='Enregistrer les modifications';document.getElementById('cancelEditButton').classList.remove('hidden');document.getElementById('cfgResult').textContent='Modification de '+fileName+'. Les mots de passe ne sont jamais rechargés dans le formulaire.';document.getElementById('cfgName').scrollIntoView({behavior:'smooth',block:'center'});}catch(e){toast(e.message||'Ouverture impossible.','error');}
+}
+function shareSavedConfig(fileName,exportOnly){
+ if(!window.AndroidBridge)return;const fn=exportOnly?'exportConfig':'shareConfig';if(typeof AndroidBridge[fn]!=='function'){toast('Fonction de partage indisponible.','error');return;}const result=AndroidBridge[fn](fileName);if(result!=='OK')toast(result.replace('ERROR:',''),'error');
+}
 function createSwiftConfig(){
  const name=document.getElementById('cfgName').value.trim();
  const host=document.getElementById('cfgHost').value.trim();
@@ -188,9 +203,9 @@ function createSwiftConfig(){
  }
  const content=JSON.stringify(config,null,2);
  if(!window.AndroidBridge||typeof AndroidBridge.saveConfig!=='function'){result.textContent='Enregistrement Android indisponible.';return;}
- const saved=AndroidBridge.saveConfig(name,content);
+ const saved=editingConfigFile&&typeof AndroidBridge.updateConfig==='function'?AndroidBridge.updateConfig(editingConfigFile,content):AndroidBridge.saveConfig(name,content);
  if(saved.startsWith('OK:')){
-  const fileName=saved.substring(3);
+  const fileName=saved.substring(3);editingConfigFile=null;document.getElementById('saveConfigButton').textContent='Créer le fichier .swift';document.getElementById('cancelEditButton').classList.add('hidden');
   const credentials={};document.querySelectorAll('[data-credential-field]').forEach(el=>{if(el.value)credentials[el.dataset.credentialField]=el.value;});
   let secureMessage='Brouillon enregistré : '+fileName+'.';
   if(Object.keys(credentials).length){
@@ -222,9 +237,9 @@ function loadSavedConfigs(){
    const meta=document.createElement('p');meta.className='text-xs text-slate-400 font-mono mt-1 break-all';meta.textContent=item.protocol.toUpperCase()+' • '+item.host+':'+item.port+' • '+item.status+' • '+(item.hasCredentials?'identifiants chiffrés':'sans identifiants');
    const file=document.createElement('p');file.className='text-[10px] text-slate-500 mt-1';file.textContent=item.file;
    details.append(title,meta,file);
-   const del=document.createElement('button');del.className='shrink-0 px-3 py-2 rounded-lg border border-red-500/30 text-red-300 text-xs';del.textContent='Supprimer';
-   del.onclick=()=>deleteSavedConfig(item.file);
-   card.append(details,del);container.appendChild(card);
+   const actions=document.createElement('div');actions.className='flex flex-wrap gap-1 shrink-0';
+   [['Modifier',()=>editSavedConfig(item.file)],['Exporter',()=>shareSavedConfig(item.file,true)],['Partager',()=>shareSavedConfig(item.file,false)],['Supprimer',()=>deleteSavedConfig(item.file)]].forEach(([label,action])=>{const button=document.createElement('button');button.className='px-2 py-2 rounded-lg border border-skyborder text-[10px] text-slate-200';button.textContent=label;button.onclick=action;actions.appendChild(button);});
+   card.classList.add('flex-col','sm:flex-row','sm:items-center');card.append(details,actions);container.appendChild(card);
   });
  }catch(error){container.textContent='Impossible de lire la liste des configurations.';}
 }

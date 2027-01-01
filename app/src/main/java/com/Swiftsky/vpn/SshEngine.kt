@@ -74,8 +74,11 @@ object SshEngine {
                     "Empreinte de clé hôte"
                 )
                 require(sshPort in 1..65535) { "Port SSH invalide." }
-                require(fingerprint.matches(Regex("SHA256:[A-Za-z0-9+/]{20,}={0,2}"))) {
-                    "Empreinte SSH SHA256 invalide. Vérifie-la auprès de l’administrateur du serveur."
+                val normalizedFingerprint = fingerprint.replace(":", "").trim()
+                val fingerprintIsHex = normalizedFingerprint.matches(Regex("(?i)[0-9a-f]{64}"))
+                val fingerprintIsOpenSsh = fingerprint.matches(Regex("SHA256:[A-Za-z0-9+/]{20,}={0,2}"))
+                require(fingerprintIsHex || fingerprintIsOpenSsh) {
+                    "Empreinte SSH invalide. Utilise 64 caractères hexadécimaux ou le format SHA256:… d’OpenSSH."
                 }
 
                 val authMethod = settings.optString("authMethod", "password").lowercase()
@@ -373,18 +376,31 @@ object SshEngine {
         override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
     }
     private class PinnedHostKeyRepository(private val expected: String) : HostKeyRepository {
+        private val expectedHex = expected.replace(":", "").trim().takeIf {
+            it.matches(Regex("(?i)[0-9a-f]{64}"))
+        }?.lowercase()
+        private val expectedOpenSsh = expected.trim().removeSuffix("=")
+
         override fun check(host: String?, key: ByteArray?): Int {
             if (key == null) return HostKeyRepository.NOT_INCLUDED
             val digest = MessageDigest.getInstance("SHA-256").digest(key)
-            val actual = "SHA256:" + Base64.encodeToString(
-                digest,
-                Base64.NO_WRAP or Base64.NO_PADDING
-            )
-            return if (actual == expected.trimEnd('=')) {
-                HostKeyRepository.OK
+            val matches = if (expectedHex != null) {
+                val actualHex = digest.joinToString("") { byte -> "%02x".format(byte) }
+                MessageDigest.isEqual(
+                    actualHex.toByteArray(Charsets.US_ASCII),
+                    expectedHex.toByteArray(Charsets.US_ASCII)
+                )
             } else {
-                HostKeyRepository.CHANGED
+                val actual = "SHA256:" + Base64.encodeToString(
+                    digest,
+                    Base64.NO_WRAP or Base64.NO_PADDING
+                )
+                MessageDigest.isEqual(
+                    actual.toByteArray(Charsets.US_ASCII),
+                    expectedOpenSsh.toByteArray(Charsets.US_ASCII)
+                )
             }
+            return if (matches) HostKeyRepository.OK else HostKeyRepository.CHANGED
         }
 
         override fun add(hostkey: com.jcraft.jsch.HostKey?, passphrase: com.jcraft.jsch.UserInfo?) = Unit

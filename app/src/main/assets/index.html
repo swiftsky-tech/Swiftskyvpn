@@ -51,7 +51,7 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
   </div>
   <div class="bg-skycard/80 border border-skyborder rounded-2xl p-6 space-y-4">
     <div><label class="text-xs text-slate-400 font-semibold">CONFIGURATION .SWIFT</label><select id="configSelect" class="w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-2.5"><option value="">Aucune configuration</option></select><select id="serverSelect" class="hidden"></select></div>
-    <div class="rounded-xl bg-skynavy p-3"><p class="text-xs text-slate-400">MOTEUR DISPONIBLE</p><p class="font-semibold text-cyan-300 mt-1">WireGuard</p><p class="text-xs text-slate-500 mt-1">Les autres protocoles restent en préparation.</p></div>
+    <div class="rounded-xl bg-skynavy p-3"><p class="text-xs text-slate-400">MOTEUR DISPONIBLE</p><p class="font-semibold text-cyan-300 mt-1">WireGuard • SSH (proxy SOCKS5)</p><p class="text-xs text-slate-500 mt-1">SSH ouvre un proxy local ; il ne remplace pas un VPN Android complet.</p></div>
     <div class="rounded-xl bg-skynavy p-3"><p class="text-xs text-slate-400">SERVEURS FOURNIS PAR L’APPLICATION</p><p class="font-semibold text-slate-200 mt-1">Aucun</p><p class="text-xs text-slate-500 mt-1">SwiftSky utilise uniquement les endpoints de tes propres configurations.</p></div>
   </div>
 </section>
@@ -120,15 +120,16 @@ function toggleConnect(){
  if(!window.AndroidBridge||typeof AndroidBridge.connectConfig!=='function'){toast('Moteur Android indisponible','error');return;}
  const result=AndroidBridge.connectConfig(fileName);
  if(result.startsWith('ERROR:'))toast(result.replace('ERROR:',''),'error');
- else{document.getElementById('statusText').textContent='Autorisation / connexion en cours…';log('Demande de connexion WireGuard envoyée au moteur natif.');}
+ else{document.getElementById('statusText').textContent='Autorisation / connexion en cours…';log('Demande de connexion envoyée au moteur natif.');}
 }
 window.onNativeVpnResult=function(message,isConnected){
  connected=!!isConnected;
  const button=document.getElementById('connectBtn');
  button.textContent=connected?'DISCONNECT':'CONNECT';
  button.className='relative w-36 h-36 rounded-full font-extrabold '+(connected?'bg-emerald-600 pulse-connected':'bg-slate-700');
- document.getElementById('statusText').textContent=connected?'Connecté':'Déconnecté';
- document.getElementById('ipText').textContent=connected?'Tunnel WireGuard actif':'IP: --';
+ const isSsh=message.startsWith('Tunnel SSH établi');
+ document.getElementById('statusText').textContent=connected?(isSsh?'Tunnel SSH connecté':'Connecté'):'Déconnecté';
+ document.getElementById('ipText').textContent=connected?(isSsh?message:'Tunnel WireGuard actif'):'IP: --';
  const failed=/refusée|invalide|absente|introuvable|impossible|échec|non intégré|non encore/i.test(message);toast(message,failed?'error':'success');log(message);
 };
 
@@ -137,7 +138,7 @@ function renderProtocolFields(){
  const fields={
   wireguard:[['Adresse locale','address','10.8.0.2/32'],['DNS','dns','1.1.1.1'],['Clé publique du pair','peerPublicKey','Clé publique du serveur'],['Réseaux autorisés','allowedIPs','0.0.0.0/0, ::/0'],['Keepalive (secondes)','persistentKeepalive','25']],
   openvpn:[['Transport','transport','udp'],['Nom TLS / SNI','sni','vpn.exemple.net']],
-  ssh:[['Nom d’utilisateur','username','utilisateur'],['Méthode d’authentification','authMethod','password ou private_key']],
+  ssh:[['Nom d’utilisateur','username','utilisateur'],['Méthode d’authentification','authMethod','password ou private_key'],['Empreinte de clé hôte SSH (SHA256)','hostKeyFingerprint','SHA256:…']],
   vless:[['Transport','transport','tcp, ws ou grpc'],['Sécurité','security','tls ou reality'],['SNI','sni','vpn.exemple.net']],
   vmess:[['Transport','transport','ws, tcp ou grpc'],['SNI / Host TLS','sni','vpn.exemple.net'],['Chemin WebSocket','wsPath','/']],
   trojan:[['Transport','transport','tcp ou ws'],['SNI','sni','vpn.exemple.net']]
@@ -179,7 +180,7 @@ function createSwiftConfig(){
    secureMessage+=' Identifiants chiffrés localement.';
    document.querySelectorAll('[data-credential-field]').forEach(el=>el.value='');
   }
-  result.textContent=secureMessage+' Le moteur compatible reste à intégrer.';
+  result.textContent=secureMessage+(protocol==='ssh'?' Tunnel SSH SOCKS5 disponible après vérification de l’empreinte du serveur.':protocol==='wireguard'?' Moteur WireGuard disponible.':' Moteur de connexion non intégré pour ce protocole.');
   log('Brouillon .swift enregistré : '+name);loadSavedConfigs();
  }
  else{result.textContent=saved.replace('ERROR:','Erreur : ');}

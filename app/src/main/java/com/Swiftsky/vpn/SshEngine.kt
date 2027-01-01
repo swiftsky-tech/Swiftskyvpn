@@ -328,16 +328,16 @@ object SshEngine {
                         throw java.io.IOException("Le proxy n’a pas renvoyé de réponse HTTP CONNECT. Essaie le mode de réponse brute si la passerelle attend la bannière SSH.")
                     }
                     val header = StringBuilder(String(prefix, Charsets.US_ASCII))
-                    while (header.length < 16_384 && !header.endsWith("\\r\\n\\r\\n") && !header.endsWith("\\n\\n")) {
+                    while (header.length < 16_384 && !header.endsWith("\r\n\r\n") && !header.endsWith("\n\n")) {
                         val value = input.read()
                         if (value < 0) throw java.io.EOFException("Réponse HTTP du proxy interrompue.")
                         header.append(value.toChar())
                     }
-                    if (!header.endsWith("\\r\\n\\r\\n") && !header.endsWith("\\n\\n")) {
+                    if (!header.endsWith("\r\n\r\n") && !header.endsWith("\n\n")) {
                         throw java.io.IOException("En-têtes HTTP du proxy incomplets ou trop longs.")
                     }
                     val statusLine = header.lineSequence().firstOrNull().orEmpty()
-                    val statusCode = statusLine.trim().split(Regex("\\\\s+")).getOrNull(1)?.toIntOrNull()
+                    val statusCode = statusLine.trim().split(Regex("\\s+")).getOrNull(1)?.toIntOrNull()
                     if (statusCode == null || statusCode !in 200..299) {
                         throw java.io.IOException("Le proxy a refusé le tunnel HTTP (réponse " + (statusCode?.toString() ?: "inconnue") + ").")
                     }

@@ -150,7 +150,7 @@ function renderProtocolFields(){
   vmess:[['UUID','uuid']],trojan:[['Mot de passe / secret','password']]
  }[p];
  document.getElementById('protocolFields').innerHTML=
-  fields.map(f=>'<label class="text-xs text-slate-400 font-semibold">'+f[0]+'<input data-config-field="'+f[1]+'" maxlength="512" placeholder="'+f[2]+'" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('')+
+  fields.map(f=>f[1]==='authMethod'?'<label class="text-xs text-slate-400 font-semibold">Méthode d’authentification<select data-config-field="authMethod" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"><option value="password">Mot de passe</option><option value="private_key">Clé privée</option></select></label>':'<label class="text-xs text-slate-400 font-semibold">'+f[0]+'<input data-config-field="'+f[1]+'" maxlength="512" placeholder="'+f[2]+'" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('')+
   secrets.map(f=>'<label class="text-xs text-amber-200 font-semibold">'+f[0]+'<input type="password" autocomplete="new-password" data-credential-field="'+f[1]+'" maxlength="4096" placeholder="Saisi chiffré sur cet appareil" class="block w-full mt-1 bg-skynavy border border-amber-500/30 rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('');
  const defaults={wireguard:51820,openvpn:1194,ssh:22,vless:443,vmess:443,trojan:443};
  document.getElementById('cfgPort').value=defaults[p];

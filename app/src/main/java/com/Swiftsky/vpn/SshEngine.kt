@@ -6,6 +6,10 @@ import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.io.InputStream
+import java.io.OutputStream
+import com.jcraft.jsch.SocketFactory
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
@@ -59,6 +63,15 @@ object SshEngine {
                 }
 
                 val authMethod = settings.optString("authMethod", "password").lowercase()
+                val transportMode = settings.optString("transportMode", "direct").lowercase()
+                val payload = settings.optString("payload", "")
+                val proxyHost = settings.optString("proxyHost", "").trim()
+                val proxyPort = settings.optInt("proxyPort", 0)
+                if (transportMode !in setOf("direct", "payload")) throw IllegalArgumentException("Mode de transport SSH non reconnu.")
+                if (transportMode == "payload") {
+                    if (payload.isBlank() || payload.length > 8192) throw IllegalArgumentException("Payload absent ou trop long (maximum 8192 caractères).")
+                    if (proxyHost.isNotBlank() && proxyPort !in 1..65535) throw IllegalArgumentException("Port du proxy invalide.")
+                }
                 val password = credentials.optString("password")
                 val privateKey = credentials.optString("privateKey")
                 val jsch = JSch()
@@ -72,6 +85,13 @@ object SshEngine {
                 )
                 newSession.setServerAliveInterval(15_000)
                 newSession.setServerAliveCountMax(3)
+                if (transportMode == "payload") {
+                    newSession.setSocketFactory(PayloadSocketFactory(
+                        connectHost = if (proxyHost.isBlank()) host else proxyHost,
+                        connectPort = if (proxyHost.isBlank()) sshPort else proxyPort,
+                        sshHost = host, sshPort = sshPort, payload = payload
+                    ))
+                }
 
                 when (authMethod) {
                     "password" -> {
@@ -250,6 +270,44 @@ object SshEngine {
         localPort = null
         try { session?.disconnect() } catch (_: Exception) { }
         session = null
+    }
+
+
+    /**
+     * Writes a user-provided HTTP/custom payload before JSch starts its SSH handshake.
+     * This is raw TCP payload support; TLS/SNI and app-specific formats are separate transports.
+     */
+    private class PayloadSocketFactory(
+        private val connectHost: String,
+        private val connectPort: Int,
+        private val sshHost: String,
+        private val sshPort: Int,
+        private val payload: String
+    ) : SocketFactory {
+        override fun createSocket(host: String, port: Int): Socket {
+            val socket = Socket()
+            socket.connect(InetSocketAddress(connectHost, connectPort), 15_000)
+            socket.tcpNoDelay = true
+            try {
+                val rendered = payload
+                    .replace("[crlf]", "\r\n", ignoreCase = true)
+                    .replace("[lf]", "\n", ignoreCase = true)
+                    .replace("[host_port]", "$sshHost:$sshPort", ignoreCase = true)
+                    .replace("[host]", sshHost, ignoreCase = true)
+                    .replace("[port]", sshPort.toString(), ignoreCase = true)
+                    .replace("[protocol]", "HTTP/1.1", ignoreCase = true)
+                    .replace("[method]", "CONNECT", ignoreCase = true)
+                socket.getOutputStream().write(rendered.toByteArray(Charsets.ISO_8859_1))
+                socket.getOutputStream().flush()
+                return socket
+            } catch (error: Exception) {
+                try { socket.close() } catch (_: Exception) { }
+                throw error
+            }
+        }
+
+        override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+        override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
     }
 
     private class PinnedHostKeyRepository(private val expected: String) : HostKeyRepository {

@@ -2,6 +2,7 @@ package com.swiftsky.vpn
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.net.VpnService
 import android.security.keystore.KeyGenParameterSpec
@@ -27,6 +28,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingWireGuardConfig: String? = null
     @Volatile private var activeProtocol: String? = null
     private val vpnPermissionRequest = 7401
+    private val filePickerRequest = 7402
+    private var pendingFileCallback: android.webkit.ValueCallback<Array<Uri>>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,7 +37,32 @@ class MainActivity : AppCompatActivity() {
 
         val webView = WebView(this)
         webView.webViewClient = WebViewClient()
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView,
+                filePathCallback: android.webkit.ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams
+            ): Boolean {
+                pendingFileCallback?.onReceiveValue(null)
+                pendingFileCallback = filePathCallback
+                return try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                            "application/json", "text/plain", "application/octet-stream"
+                        ))
+                    }
+                    startActivityForResult(intent, filePickerRequest)
+                    true
+                } catch (_: Exception) {
+                    pendingFileCallback = null
+                    filePathCallback.onReceiveValue(null)
+                    Toast.makeText(this@MainActivity, "Sélecteur de fichiers indisponible.", Toast.LENGTH_LONG).show()
+                    false
+                }
+            }
+        }
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         bridge = Bridge()
@@ -48,6 +76,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == filePickerRequest) {
+            val callback = pendingFileCallback
+            pendingFileCallback = null
+            callback?.onReceiveValue(
+                if (resultCode == RESULT_OK && data?.data != null) arrayOf(data.data!!) else null
+            )
+            return
+        }
         if (requestCode == vpnPermissionRequest) {
             val fileName = pendingWireGuardConfig
             pendingWireGuardConfig = null

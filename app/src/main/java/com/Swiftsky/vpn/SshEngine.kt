@@ -52,9 +52,23 @@ object SshEngine {
                     return result
                 }
 
-                val host = required(server.optString("host"), "Hôte")
+                fun validateHost(value: String, label: String): String {
+                    val result = required(value, label)
+                    if (result.length > 253 || result.any { it.isWhitespace() } ||
+                        result.any { it in "/\\\\@?#" } ||
+                        result.any { it.code < 33 || it.code > 126 }
+                    ) {
+                        throw IllegalArgumentException("$label invalide.")
+                    }
+                    return result
+                }
+
+                val host = validateHost(server.optString("host"), "Hôte")
                 val sshPort = server.optInt("port", 22)
                 val username = required(settings.optString("username"), "Nom d’utilisateur")
+                if (username.any { it.code < 33 || it.code == 127 }) {
+                    throw IllegalArgumentException("Nom d’utilisateur SSH invalide.")
+                }
                 val fingerprint = required(
                     settings.optString("hostKeyFingerprint"),
                     "Empreinte de clé hôte"
@@ -69,12 +83,13 @@ object SshEngine {
                 val payload = settings.optString("payload", "")
                 val payloadResponseMode = settings.optString("payloadResponseMode", "http_connect").lowercase()
                 val rawProxyHost = settings.optString("proxyHost", "").trim()
-                val proxyHost = if (rawProxyHost.isBlank()) "" else required(rawProxyHost, "Hôte du proxy")
+                val proxyHost = if (rawProxyHost.isBlank()) "" else validateHost(rawProxyHost, "Hôte du proxy")
                 val proxyPort = settings.optInt("proxyPort", 0)
                 if (transportMode !in setOf("direct", "payload")) throw IllegalArgumentException("Mode de transport SSH non reconnu.")
                 if (transportMode == "payload") {
                     if (payloadResponseMode !in setOf("http_connect", "raw")) throw IllegalArgumentException("Mode de réponse du proxy non reconnu.")
                     if (payload.isBlank() || payload.length > 8192) throw IllegalArgumentException("Payload absent ou trop long (maximum 8192 caractères).")
+                    if (payload.any { it.code > 255 }) throw IllegalArgumentException("Le payload doit utiliser des caractères compatibles ISO-8859-1.")
                     if (proxyHost.isNotBlank() && proxyPort !in 1..65535) throw IllegalArgumentException("Port du proxy invalide.")
                     if (proxyHost.isBlank() && proxyPort != 0) throw IllegalArgumentException("Renseigne l’hôte du proxy avec son port, ou laisse les deux vides.")
                 }

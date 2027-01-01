@@ -67,11 +67,13 @@ object SshEngine {
                 val authMethod = settings.optString("authMethod", "password").lowercase()
                 val transportMode = settings.optString("transportMode", "direct").lowercase()
                 val payload = settings.optString("payload", "")
+                val payloadResponseMode = settings.optString("payloadResponseMode", "http_connect").lowercase()
                 val rawProxyHost = settings.optString("proxyHost", "").trim()
                 val proxyHost = if (rawProxyHost.isBlank()) "" else required(rawProxyHost, "Hôte du proxy")
                 val proxyPort = settings.optInt("proxyPort", 0)
                 if (transportMode !in setOf("direct", "payload")) throw IllegalArgumentException("Mode de transport SSH non reconnu.")
                 if (transportMode == "payload") {
+                    if (payloadResponseMode !in setOf("http_connect", "raw")) throw IllegalArgumentException("Mode de réponse du proxy non reconnu.")
                     if (payload.isBlank() || payload.length > 8192) throw IllegalArgumentException("Payload absent ou trop long (maximum 8192 caractères).")
                     if (proxyHost.isNotBlank() && proxyPort !in 1..65535) throw IllegalArgumentException("Port du proxy invalide.")
                     if (proxyHost.isBlank() && proxyPort != 0) throw IllegalArgumentException("Renseigne l’hôte du proxy avec son port, ou laisse les deux vides.")
@@ -93,7 +95,8 @@ object SshEngine {
                     newSession.setSocketFactory(PayloadSocketFactory(
                         connectHost = if (proxyHost.isBlank()) host else proxyHost,
                         connectPort = if (proxyHost.isBlank()) sshPort else proxyPort,
-                        sshHost = host, sshPort = sshPort, payload = payload
+                        sshHost = host, sshPort = sshPort, payload = payload,
+                        responseMode = payloadResponseMode
                     ))
                 }
 
@@ -286,7 +289,8 @@ object SshEngine {
         private val connectPort: Int,
         private val sshHost: String,
         private val sshPort: Int,
-        private val payload: String
+        private val payload: String,
+        private val responseMode: String
     ) : SocketFactory {
         // Weak keys prevent closed transport sockets from being retained for the app lifetime.
         private val preparedInputs = Collections.synchronizedMap(WeakHashMap<Socket, InputStream>())
@@ -308,36 +312,37 @@ object SshEngine {
                 socket.getOutputStream().write(rendered.toByteArray(Charsets.ISO_8859_1))
                 socket.getOutputStream().flush()
 
-                // Consume and validate HTTP CONNECT headers; preserve non-HTTP banner bytes.
+                // HTTP CONNECT gateways must acknowledge the tunnel. Raw mode returns immediately
+                // so SSH can send its identification before waiting for the server banner.
                 val input = java.io.PushbackInputStream(socket.getInputStream(), 5)
-                val prefix = ByteArray(5)
-                var count = 0
-                while (count < prefix.size) {
-                    val read = input.read(prefix, count, prefix.size - count)
-                    if (read < 0) break
-                    count += read
-                }
-                val startsHttp = count == 5 && String(prefix, Charsets.US_ASCII).equals("HTTP/", ignoreCase = true)
-                if (startsHttp) {
+                if (responseMode == "http_connect") {
+                    val prefix = ByteArray(5)
+                    var count = 0
+                    while (count < prefix.size) {
+                        val read = input.read(prefix, count, prefix.size - count)
+                        if (read < 0) throw java.io.EOFException("Réponse HTTP du proxy interrompue.")
+                        count += read
+                    }
+                    if (!String(prefix, Charsets.US_ASCII).equals("HTTP/", ignoreCase = true)) {
+                        input.unread(prefix, 0, count)
+                        throw java.io.IOException("Le proxy n’a pas renvoyé de réponse HTTP CONNECT. Essaie le mode de réponse brute si la passerelle attend la bannière SSH.")
+                    }
                     val header = StringBuilder(String(prefix, Charsets.US_ASCII))
-                    var matched = 0
-                    while (header.length < 16_384 && matched < 2) {
+                    while (header.length < 16_384 && !header.endsWith("\\r\\n\\r\\n") && !header.endsWith("\\n\\n")) {
                         val value = input.read()
                         if (value < 0) throw java.io.EOFException("Réponse HTTP du proxy interrompue.")
                         header.append(value.toChar())
-                        if (header.endsWith("\r\n\r\n") || header.endsWith("\n\n")) matched = 2
                     }
-                    if (matched < 2) throw java.io.IOException("En-têtes HTTP du proxy incomplets ou trop longs.")
+                    if (!header.endsWith("\\r\\n\\r\\n") && !header.endsWith("\\n\\n")) {
+                        throw java.io.IOException("En-têtes HTTP du proxy incomplets ou trop longs.")
+                    }
                     val statusLine = header.lineSequence().firstOrNull().orEmpty()
-                    val statusCode = statusLine.trim().split(Regex("\\s+")).getOrNull(1)?.toIntOrNull()
+                    val statusCode = statusLine.trim().split(Regex("\\\\s+")).getOrNull(1)?.toIntOrNull()
                     if (statusCode == null || statusCode !in 200..299) {
                         throw java.io.IOException("Le proxy a refusé le tunnel HTTP (réponse " + (statusCode?.toString() ?: "inconnue") + ").")
                     }
-                } else if (count > 0) {
-                    input.unread(prefix, 0, count)
                 }
-                // The HTTP response is fully consumed (or the non-HTTP banner pushed back).
-                // Do not leave a 15-second read timeout on the long-lived SSH transport.
+                // In raw mode no read is attempted here: JSch must send its SSH banner first.
                 socket.soTimeout = 0
                 preparedInputs[socket] = input
                 return socket

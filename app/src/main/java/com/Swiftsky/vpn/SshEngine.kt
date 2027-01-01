@@ -4,7 +4,7 @@ import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import java.security.MessageDigest
-import java.util.Base64
+import android.util.Base64
 import java.util.concurrent.Executors
 
 /**
@@ -95,8 +95,8 @@ object SshEngine {
         override fun check(host: String?, key: ByteArray?): Int {
             if (key == null) return NOT_VERIFIABLE
             val digest = MessageDigest.getInstance("SHA-256").digest(key)
-            val actual = "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(digest)
-            return if (actual == expected) OK else CHANGED
+            val actual = "SHA256:" + Base64.encodeToString(digest, Base64.NO_WRAP or Base64.NO_PADDING)
+            return if (actual == expected.trimEnd('=')) OK else CHANGED
         }
 
         override fun add(hostkey: com.jcraft.jsch.HostKey?, passphrase: com.jcraft.jsch.UserInfo?) = Unit

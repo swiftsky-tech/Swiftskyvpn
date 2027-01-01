@@ -138,7 +138,7 @@ function renderProtocolFields(){
  const fields={
   wireguard:[['Adresse locale','address','10.8.0.2/32'],['DNS','dns','1.1.1.1'],['Clé publique du pair','peerPublicKey','Clé publique du serveur'],['Réseaux autorisés','allowedIPs','0.0.0.0/0, ::/0'],['Keepalive (secondes)','persistentKeepalive','25']],
   openvpn:[['Transport','transport','udp'],['Nom TLS / SNI','sni','vpn.exemple.net']],
-  ssh:[['Nom d’utilisateur','username','utilisateur'],['Méthode d’authentification','authMethod','password ou private_key'],['Transport SSH','transportMode','direct ou payload'],['Empreinte de clé hôte SSH (SHA256)','hostKeyFingerprint','SHA256:…'],['Hôte du proxy (facultatif)','proxyHost','proxy.exemple.net'],['Port du proxy (facultatif)','proxyPort','8080'],['Payload personnalisé','payload','CONNECT [host_port] [protocol][crlf]Host: [host][crlf][crlf]']],
+  ssh:[['Nom d’utilisateur','username','utilisateur'],['Méthode d’authentification','authMethod','password ou private_key'],['Transport SSH','transportMode','direct ou payload'],['Empreinte de clé hôte SSH (SHA256)','hostKeyFingerprint','SHA256:…'],['Hôte du proxy / passerelle (facultatif)','proxyHost','proxy.exemple.net'],['Port du proxy / passerelle (facultatif)','proxyPort','8080'],['Payload personnalisé','payload','CONNECT [host_port] [protocol][crlf]Host: [host][crlf][crlf]']],
   vless:[['Transport','transport','tcp, ws ou grpc'],['Sécurité','security','tls ou reality'],['SNI','sni','vpn.exemple.net']],
   vmess:[['Transport','transport','ws, tcp ou grpc'],['SNI / Host TLS','sni','vpn.exemple.net'],['Chemin WebSocket','wsPath','/']],
   trojan:[['Transport','transport','tcp ou ws'],['SNI','sni','vpn.exemple.net']]
@@ -152,8 +152,17 @@ function renderProtocolFields(){
  document.getElementById('protocolFields').innerHTML=
   fields.map(f=>f[1]==='authMethod'?'<label class="text-xs text-slate-400 font-semibold">Méthode d’authentification<select data-config-field="authMethod" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"><option value="password">Mot de passe</option><option value="private_key">Clé privée</option></select></label>':f[1]==='transportMode'?'<label class="text-xs text-slate-400 font-semibold">Transport SSH<select data-config-field="transportMode" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"><option value="direct">SSH Direct</option><option value="payload">SSH Payload personnalisé</option></select></label>':f[1]==='payload'?'<label class="text-xs text-slate-400 font-semibold sm:col-span-2">Payload SSH<textarea data-config-field="payload" maxlength="8192" rows="4" placeholder="'+f[2]+'" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm font-mono"></textarea><span class="text-[11px] text-slate-500">Variables : [host], [port], [host_port], [crlf], [lf], [protocol], [method]. Le payload est envoyé tel quel après remplacement.</span></label>':'<label class="text-xs text-slate-400 font-semibold">'+f[0]+'<input data-config-field="'+f[1]+'" maxlength="512" placeholder="'+f[2]+'" class="block w-full mt-1 bg-skynavy border border-skyborder rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('')+
   secrets.map(f=>'<label class="text-xs text-amber-200 font-semibold">'+f[0]+'<input type="password" autocomplete="new-password" data-credential-field="'+f[1]+'" maxlength="4096" placeholder="Saisi chiffré sur cet appareil" class="block w-full mt-1 bg-skynavy border border-amber-500/30 rounded-xl px-3 py-3 text-slate-100 text-sm"></label>').join('');
+ document.querySelector('[data-config-field="transportMode"]')?.addEventListener('change',updateSshPayloadVisibility);
+ updateSshPayloadVisibility();
  const defaults={wireguard:51820,openvpn:1194,ssh:22,vless:443,vmess:443,trojan:443};
  document.getElementById('cfgPort').value=defaults[p];
+}
+function updateSshPayloadVisibility(){
+ const mode=document.querySelector('[data-config-field="transportMode"]')?.value||'direct';
+ const payload=document.querySelector('[data-config-field="payload"]')?.closest('label');
+ const proxyHost=document.querySelector('[data-config-field="proxyHost"]')?.closest('label');
+ const proxyPort=document.querySelector('[data-config-field="proxyPort"]')?.closest('label');
+ [payload,proxyHost,proxyPort].forEach(el=>{if(el)el.classList.toggle('hidden',mode!=='payload');});
 }
 function createSwiftConfig(){
  const name=document.getElementById('cfgName').value.trim();
@@ -166,6 +175,15 @@ function createSwiftConfig(){
  const settings={};
  document.querySelectorAll('[data-config-field]').forEach(el=>{if(el.value.trim())settings[el.dataset.configField]=el.value.trim();});
  const config={format:'swiftsky',version:1,name:name,protocol:protocol,server:{host:host,port:port},settings:settings,status:'draft',credentialsRequired:true,createdAt:new Date().toISOString()};
+ if(protocol==='ssh'){
+  const mode=settings.transportMode||'direct';
+  if(mode==='payload'){
+   if(!settings.payload){result.textContent='Ajoute le payload SSH pour utiliser ce transport.';return;}
+   if((settings.proxyHost&&!settings.proxyPort)||(!settings.proxyHost&&settings.proxyPort)){result.textContent='Renseigne à la fois l’hôte et le port du proxy, ou laisse les deux vides.';return;}
+   if(settings.proxyPort&&(!/^\\d+$/.test(settings.proxyPort)||Number(settings.proxyPort)<1||Number(settings.proxyPort)>65535)){result.textContent='Le port du proxy doit être compris entre 1 et 65535.';return;}
+  }
+  if(!/^SHA256:[A-Za-z0-9+/]{20,}={0,2}$/.test(settings.hostKeyFingerprint||'')){result.textContent='Une empreinte de clé hôte SSH SHA256 valide est obligatoire.';return;}
+ }
  const content=JSON.stringify(config,null,2);
  if(!window.AndroidBridge||typeof AndroidBridge.saveConfig!=='function'){result.textContent='Enregistrement Android indisponible.';return;}
  const saved=AndroidBridge.saveConfig(name,content);

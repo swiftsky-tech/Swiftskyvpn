@@ -85,6 +85,8 @@ object SshEngine {
                 val transportMode = settings.optString("transportMode", "direct").lowercase()
                 val payload = settings.optString("payload", "")
                 val payloadResponseMode = settings.optString("payloadResponseMode", "http_connect").lowercase()
+                val payloadMethod = settings.optString("payloadMethod", "CONNECT").trim().ifBlank { "CONNECT" }
+                require(payloadMethod.matches(Regex("[A-Za-z0-9_-]{1,32}"))) { "Méthode HTTP du payload invalide." }
                 val rawProxyHost = settings.optString("proxyHost", "").trim()
                 val proxyHost = if (rawProxyHost.isBlank()) "" else validateHost(rawProxyHost, "Hôte du proxy")
                 val proxyPort = settings.optInt("proxyPort", 0)
@@ -114,7 +116,7 @@ object SshEngine {
                         connectHost = if (proxyHost.isBlank()) host else proxyHost,
                         connectPort = if (proxyHost.isBlank()) sshPort else proxyPort,
                         sshHost = host, sshPort = sshPort, payload = payload,
-                        responseMode = payloadResponseMode
+                        method = payloadMethod, responseMode = payloadResponseMode
                     ))
                 }
 
@@ -308,6 +310,7 @@ object SshEngine {
         private val sshHost: String,
         private val sshPort: Int,
         private val payload: String,
+        private val method: String,
         private val responseMode: String
     ) : SocketFactory {
         // Weak keys prevent closed transport sockets from being retained for the app lifetime.
@@ -326,7 +329,7 @@ object SshEngine {
                     .replace("[host]", sshHost, ignoreCase = true)
                     .replace("[port]", sshPort.toString(), ignoreCase = true)
                     .replace("[protocol]", "HTTP/1.1", ignoreCase = true)
-                    .replace("[method]", "CONNECT", ignoreCase = true)
+                    .replace("[method]", method, ignoreCase = true)
                 socket.getOutputStream().write(rendered.toByteArray(Charsets.ISO_8859_1))
                 socket.getOutputStream().flush()
 
@@ -357,7 +360,13 @@ object SshEngine {
                     val statusLine = header.lineSequence().firstOrNull().orEmpty()
                     val statusCode = statusLine.trim().split(Regex("\\s+")).getOrNull(1)?.toIntOrNull()
                     if (statusCode == null || statusCode !in 200..299) {
-                        throw java.io.IOException("Le proxy a refusé le tunnel HTTP (réponse " + (statusCode?.toString() ?: "inconnue") + ").")
+                        val detail = when (statusCode) {
+                            401 -> "authentification requise ou refusée par la passerelle"
+                            403 -> "accès interdit par la passerelle"
+                            407 -> "authentification du proxy requise"
+                            else -> "réponse HTTP non acceptée"
+                        }
+                        throw java.io.IOException("Le proxy a refusé le tunnel HTTP : " + (statusCode?.toString() ?: "statut inconnu") + " (" + detail + "). Essaie le mode Brute uniquement si la passerelle attend la bannière SSH.")
                     }
                 }
                 // In raw mode no read is attempted here: JSch must send its SSH banner first.

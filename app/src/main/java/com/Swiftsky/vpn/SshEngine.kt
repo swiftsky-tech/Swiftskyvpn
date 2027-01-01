@@ -284,21 +284,54 @@ object SshEngine {
         private val sshPort: Int,
         private val payload: String
     ) : SocketFactory {
+        private val preparedInputs = java.util.concurrent.ConcurrentHashMap<Socket, InputStream>()
+
         override fun createSocket(host: String, port: Int): Socket {
             val socket = Socket()
             socket.connect(InetSocketAddress(connectHost, connectPort), 15_000)
             socket.tcpNoDelay = true
+            socket.soTimeout = 15_000
             try {
                 val rendered = payload
                     .replace("[crlf]", "\r\n", ignoreCase = true)
                     .replace("[lf]", "\n", ignoreCase = true)
-                    .replace("[host_port]", "$sshHost:$sshPort", ignoreCase = true)
+                    .replace("[host_port]", "${sshHost}:${sshPort}", ignoreCase = true)
                     .replace("[host]", sshHost, ignoreCase = true)
                     .replace("[port]", sshPort.toString(), ignoreCase = true)
                     .replace("[protocol]", "HTTP/1.1", ignoreCase = true)
                     .replace("[method]", "CONNECT", ignoreCase = true)
                 socket.getOutputStream().write(rendered.toByteArray(Charsets.ISO_8859_1))
                 socket.getOutputStream().flush()
+
+                // Consume and validate HTTP CONNECT headers; preserve non-HTTP banner bytes.
+                val input = java.io.PushbackInputStream(socket.getInputStream(), 5)
+                val prefix = ByteArray(5)
+                var count = 0
+                while (count < prefix.size) {
+                    val read = input.read(prefix, count, prefix.size - count)
+                    if (read < 0) break
+                    count += read
+                }
+                val startsHttp = count == 5 && String(prefix, Charsets.US_ASCII).equals("HTTP/", ignoreCase = true)
+                if (startsHttp) {
+                    val header = StringBuilder(String(prefix, Charsets.US_ASCII))
+                    var matched = 0
+                    while (header.length < 16_384 && matched < 2) {
+                        val value = input.read()
+                        if (value < 0) throw java.io.EOFException("Réponse HTTP du proxy interrompue.")
+                        header.append(value.toChar())
+                        if (header.endsWith("\r\n\r\n") || header.endsWith("\n\n")) matched = 2
+                    }
+                    if (matched < 2) throw java.io.IOException("En-têtes HTTP du proxy incomplets ou trop longs.")
+                    val statusLine = header.lineSequence().firstOrNull().orEmpty()
+                    val statusCode = statusLine.trim().split(Regex("\\s+")).getOrNull(1)?.toIntOrNull()
+                    if (statusCode == null || statusCode !in 200..299) {
+                        throw java.io.IOException("Le proxy a refusé le tunnel HTTP (réponse " + (statusCode?.toString() ?: "inconnue") + ").")
+                    }
+                } else if (count > 0) {
+                    input.unread(prefix, 0, count)
+                }
+                preparedInputs[socket] = input
                 return socket
             } catch (error: Exception) {
                 try { socket.close() } catch (_: Exception) { }
@@ -306,10 +339,11 @@ object SshEngine {
             }
         }
 
-        override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+        override fun getInputStream(socket: Socket): InputStream =
+            preparedInputs.remove(socket) ?: socket.getInputStream()
+
         override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
     }
-
     private class PinnedHostKeyRepository(private val expected: String) : HostKeyRepository {
         override fun check(host: String?, key: ByteArray?): Int {
             if (key == null) return HostKeyRepository.NOT_INCLUDED

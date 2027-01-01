@@ -77,6 +77,7 @@ body{background:radial-gradient(circle at 15% 15%,rgba(14,165,233,.14),transpare
     </div>
   </div>
 </section>
+<div id="exportMaskDialog" class="hidden fixed inset-0 z-50 bg-black/80 p-4 flex items-center justify-center"><div class="w-full max-w-lg max-h-[85vh] overflow-y-auto bg-skycard border border-skyborder rounded-2xl p-5"><h3 class="text-lg font-extrabold">Options d’exportation</h3><p class="text-xs text-slate-400 mt-2">Coche les champs que tu souhaites masquer. Les champs non cochés resteront visibles. Les mots de passe et clés privées conservés dans le coffre chiffré ne sont jamais ajoutés au fichier.</p><div id="exportMaskFields" class="mt-4 space-y-2"></div><div class="flex gap-2 mt-5"><button onclick="closeExportMask()" class="flex-1 px-3 py-3 rounded-xl border border-skyborder text-sm">Annuler</button><button onclick="confirmExportMask()" class="flex-1 px-3 py-3 rounded-xl bg-cyan-500 text-slate-950 font-bold text-sm">Continuer</button></div></div></div>
 <section id="tab-swiftpass" class="tabPanel hidden mt-4">
   <div class="bg-skycard/80 border border-amber-500/30 rounded-2xl p-6">
     <h2 class="text-xl font-extrabold text-amber-300">SwiftPass</h2>
@@ -177,8 +178,24 @@ function editSavedConfig(fileName){
  if(!window.AndroidBridge||typeof AndroidBridge.getConfig!=='function'){toast('Lecture indisponible.','error');return;}
  try{const raw=AndroidBridge.getConfig(fileName);if(raw.startsWith('ERROR:'))throw new Error(raw.substring(6));const doc=JSON.parse(raw);editingConfigFile=fileName;document.getElementById('cfgName').value=doc.name||'';document.getElementById('cfgProtocol').value=doc.protocol||'ssh';document.getElementById('cfgHost').value=(doc.server||{}).host||'';renderProtocolFields();document.getElementById('cfgPort').value=(doc.server||{}).port||'';Object.entries(doc.settings||{}).forEach(([key,value])=>{const el=document.querySelector('[data-config-field="'+key+'"]');if(el)el.value=String(value);});updateSshPayloadVisibility();document.getElementById('saveConfigButton').textContent='Enregistrer les modifications';document.getElementById('cancelEditButton').classList.remove('hidden');document.getElementById('cfgResult').textContent='Modification de '+fileName+'. Les mots de passe ne sont jamais rechargés dans le formulaire.';document.getElementById('cfgName').scrollIntoView({behavior:'smooth',block:'center'});}catch(e){toast(e.message||'Ouverture impossible.','error');}
 }
+function collectConfigFields(value,prefix='',out=[]){
+ if(value&&typeof value==='object'&&!Array.isArray(value)){Object.entries(value).forEach(([key,item])=>{const path=prefix?prefix+'.'+key:key;if(item&&typeof item==='object')collectConfigFields(item,path,out);else if(item!==null&&item!==undefined)out.push({path,label:path+' : '+String(item).slice(0,90)});});}return out;
+}
+let pendingExportFile=null,pendingExportOnly=false;
 function shareSavedConfig(fileName,exportOnly){
- if(!window.AndroidBridge)return;const fn=exportOnly?'exportConfig':'shareConfig';if(typeof AndroidBridge[fn]!=='function'){toast('Fonction de partage indisponible.','error');return;}const result=AndroidBridge[fn](fileName);if(result!=='OK')toast(result.replace('ERROR:',''),'error');
+ if(!window.AndroidBridge||typeof AndroidBridge.getConfig!=='function')return;
+ try{const raw=AndroidBridge.getConfig(fileName);if(raw.startsWith('ERROR:'))throw new Error(raw.substring(6));const doc=JSON.parse(raw);pendingExportFile=fileName;pendingExportOnly=exportOnly;
+ const fields=collectConfigFields(doc);const list=document.getElementById('exportMaskFields');list.replaceChildren();
+ if(!fields.length){const p=document.createElement('p');p.className='text-sm text-slate-400';p.textContent='Aucun champ de configuration à masquer.';list.appendChild(p);}
+ fields.forEach(field=>{const label=document.createElement('label');label.className='flex items-start gap-2 p-2 rounded-lg bg-skynavy text-xs';const cb=document.createElement('input');cb.type='checkbox';cb.value=field.path;cb.checked=false;cb.className='mt-0.5';const span=document.createElement('span');span.textContent=field.label;label.append(cb,span);list.appendChild(label);});
+ document.getElementById('exportMaskDialog').classList.remove('hidden');
+ }catch(e){toast(e.message||'Impossible de préparer la configuration.','error');}
+}
+function closeExportMask(){document.getElementById('exportMaskDialog').classList.add('hidden');pendingExportFile=null;}
+function confirmExportMask(){
+ if(!pendingExportFile||!window.AndroidBridge)return;const masks=Array.from(document.querySelectorAll('#exportMaskFields input:checked')).map(el=>el.value);
+ const fn=pendingExportOnly?'exportConfig':'shareConfig';const result=AndroidBridge[fn](pendingExportFile,JSON.stringify(masks));
+ if(result==='OK'){closeExportMask();}else toast(result.replace('ERROR:',''),'error');
 }
 function createSwiftConfig(){
  const name=document.getElementById('cfgName').value.trim();

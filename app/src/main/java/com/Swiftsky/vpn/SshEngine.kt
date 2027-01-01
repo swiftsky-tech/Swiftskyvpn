@@ -1,19 +1,28 @@
 package com.swiftsky.vpn
 
+import android.util.Base64
+import com.jcraft.jsch.ChannelDirectTCPIP
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.security.MessageDigest
-import android.util.Base64
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * SSH dynamic-forwarding client. It exposes a loopback-only SOCKS5 proxy.
- * This is an SSH proxy tunnel, not a device-wide Android VPN/TUN.
+ * SSH client exposing a loopback-only SOCKS5 proxy.
+ * This is not a device-wide Android VPN/TUN.
  */
 object SshEngine {
-    private val executor = Executors.newSingleThreadExecutor()
+    private val lifecycleExecutor = Executors.newSingleThreadExecutor()
+    private val clientExecutor: ExecutorService = Executors.newCachedThreadPool()
+
     @Volatile private var session: Session? = null
+    @Volatile private var proxyServer: ServerSocket? = null
+    @Volatile private var acceptThread: Thread? = null
     @Volatile private var localPort: Int? = null
 
     fun connect(
@@ -21,13 +30,15 @@ object SshEngine {
         credentials: org.json.JSONObject,
         callback: (Boolean, String) -> Unit
     ) {
-        executor.execute {
+        lifecycleExecutor.execute {
             try {
                 disconnectSession()
+
                 val server = document.optJSONObject("server")
                     ?: throw IllegalArgumentException("Adresse SSH absente.")
                 val settings = document.optJSONObject("settings")
                     ?: throw IllegalArgumentException("Paramètres SSH absents.")
+
                 fun required(value: String, label: String): String {
                     val result = value.trim()
                     if (result.isBlank() || result.contains('\n') || result.contains('\r'))
@@ -36,22 +47,30 @@ object SshEngine {
                 }
 
                 val host = required(server.optString("host"), "Hôte")
-                val port = server.optInt("port", 22)
+                val sshPort = server.optInt("port", 22)
                 val username = required(settings.optString("username"), "Nom d’utilisateur")
-                val fingerprint = required(settings.optString("hostKeyFingerprint"), "Empreinte de clé hôte")
-                if (port !in 1..65535) throw IllegalArgumentException("Port SSH invalide.")
-                if (!fingerprint.matches(Regex("SHA256:[A-Za-z0-9+/]{20,}={0,2}")))
-                    throw IllegalArgumentException("Empreinte SSH SHA256 invalide. Vérifie-la auprès de l’administrateur du serveur.")
+                val fingerprint = required(
+                    settings.optString("hostKeyFingerprint"),
+                    "Empreinte de clé hôte"
+                )
+                require(sshPort in 1..65535) { "Port SSH invalide." }
+                require(fingerprint.matches(Regex("SHA256:[A-Za-z0-9+/]{20,}={0,2}"))) {
+                    "Empreinte SSH SHA256 invalide. Vérifie-la auprès de l’administrateur du serveur."
+                }
 
                 val authMethod = settings.optString("authMethod", "password").lowercase()
                 val password = credentials.optString("password")
                 val privateKey = credentials.optString("privateKey")
                 val jsch = JSch()
-                jsch.hostKeyRepository = PinnedHostKeyRepository(fingerprint)
-                val newSession = jsch.getSession(username, host, port)
+                jsch.setHostKeyRepository(PinnedHostKeyRepository(fingerprint))
+
+                val newSession = jsch.getSession(username, host, sshPort)
                 newSession.setConfig("StrictHostKeyChecking", "yes")
-                newSession.setConfig("PreferredAuthentications", if (authMethod == "private_key") "publickey" else "password")
-                newSession.setServerAliveInterval(15000)
+                newSession.setConfig(
+                    "PreferredAuthentications",
+                    if (authMethod == "private_key") "publickey" else "password"
+                )
+                newSession.setServerAliveInterval(15_000)
                 newSession.setServerAliveCountMax(3)
 
                 when (authMethod) {
@@ -61,16 +80,29 @@ object SshEngine {
                     }
                     "private_key" -> {
                         if (privateKey.isBlank()) throw IllegalArgumentException("Clé privée SSH absente.")
-                        jsch.addIdentity("swiftsky-user-key", privateKey.toByteArray(Charsets.UTF_8), null, null)
+                        jsch.addIdentity(
+                            "swiftsky-user-key",
+                            privateKey.toByteArray(Charsets.UTF_8),
+                            null,
+                            null
+                        )
                     }
-                    else -> throw IllegalArgumentException("Méthode SSH inconnue. Choisis password ou private_key.")
+                    else -> throw IllegalArgumentException(
+                        "Méthode SSH inconnue. Choisis password ou private_key."
+                    )
                 }
 
-                newSession.connect(15000)
-                val assignedPort = newSession.setPortForwardingD(0)
+                newSession.connect(15_000)
+                val listener = ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"))
                 session = newSession
-                localPort = assignedPort
-                callback(true, "Tunnel SSH établi. Proxy SOCKS5 local : 127.0.0.1:$assignedPort (ce n’est pas un VPN système).")
+                proxyServer = listener
+                localPort = listener.localPort
+                startAcceptLoop(listener, newSession)
+
+                callback(
+                    true,
+                    "Tunnel SSH établi. Proxy SOCKS5 local : 127.0.0.1:${listener.localPort}. Le trafic des applications doit utiliser ce proxy."
+                )
             } catch (error: Exception) {
                 disconnectSession()
                 callback(false, error.message?.take(180) ?: "Échec de la connexion SSH.")
@@ -79,24 +111,160 @@ object SshEngine {
     }
 
     fun disconnect(callback: (Boolean, String) -> Unit) {
-        executor.execute {
+        lifecycleExecutor.execute {
             disconnectSession()
             callback(false, "Tunnel SSH déconnecté.")
         }
     }
 
+    private fun startAcceptLoop(listener: ServerSocket, sshSession: Session) {
+        val thread = Thread({
+            while (!listener.isClosed && sshSession.isConnected) {
+                try {
+                    val client = listener.accept()
+                    clientExecutor.execute { handleSocksClient(client, sshSession) }
+                } catch (_: Exception) {
+                    if (!listener.isClosed) continue
+                    break
+                }
+            }
+        }, "SwiftSky-SSH-SOCKS-Accept")
+        thread.isDaemon = true
+        acceptThread = thread
+        thread.start()
+    }
+
+    private fun handleSocksClient(client: Socket, sshSession: Session) {
+        var channel: ChannelDirectTCPIP? = null
+        try {
+            client.soTimeout = 15_000
+            val input = client.getInputStream()
+            val output = client.getOutputStream()
+
+            val version = input.read()
+            val methodCount = input.read()
+            if (version != 5 || methodCount !in 1..32) return
+            val methods = ByteArray(methodCount)
+            readFully(input, methods)
+            if (methods.none { (it.toInt() and 0xff) == 0 }) {
+                output.write(byteArrayOf(5, 0xff.toByte()))
+                output.flush()
+                return
+            }
+            output.write(byteArrayOf(5, 0))
+            output.flush()
+
+            val request = ByteArray(4)
+            readFully(input, request)
+            if ((request[0].toInt() and 0xff) != 5 ||
+                (request[1].toInt() and 0xff) != 1 ||
+                request[2].toInt() != 0
+            ) {
+                writeSocksReply(output, 7)
+                return
+            }
+
+            val destinationHost = when (request[3].toInt() and 0xff) {
+                1 -> {
+                    val address = ByteArray(4)
+                    readFully(input, address)
+                    InetAddress.getByAddress(address).hostAddress
+                }
+                3 -> {
+                    val length = input.read()
+                    if (length !in 1..255) {
+                        writeSocksReply(output, 8)
+                        return
+                    }
+                    val name = ByteArray(length)
+                    readFully(input, name)
+                    String(name, Charsets.UTF_8)
+                }
+                4 -> {
+                    val address = ByteArray(16)
+                    readFully(input, address)
+                    InetAddress.getByAddress(address).hostAddress
+                }
+                else -> {
+                    writeSocksReply(output, 8)
+                    return
+                }
+            }
+
+            val portBytes = ByteArray(2)
+            readFully(input, portBytes)
+            val destinationPort = ((portBytes[0].toInt() and 0xff) shl 8) or
+                (portBytes[1].toInt() and 0xff)
+            if (destinationPort !in 1..65535 || destinationHost.isBlank()) {
+                writeSocksReply(output, 8)
+                return
+            }
+
+            if (!sshSession.isConnected) {
+                writeSocksReply(output, 1)
+                return
+            }
+
+            channel = sshSession.openChannel("direct-tcpip") as ChannelDirectTCPIP
+            channel.setHost(destinationHost)
+            channel.setPort(destinationPort)
+            channel.setOrgIPAddress("127.0.0.1")
+            channel.setOrgPort(client.port)
+            channel.setInputStream(input)
+            channel.setOutputStream(output)
+            channel.connect(15_000)
+            client.soTimeout = 0
+            writeSocksReply(output, 0)
+
+            while (!client.isClosed && channel.isConnected) {
+                Thread.sleep(250)
+            }
+        } catch (_: Exception) {
+            try {
+                if (!client.isClosed) writeSocksReply(client.getOutputStream(), 1)
+            } catch (_: Exception) { }
+        } finally {
+            try { channel?.disconnect() } catch (_: Exception) { }
+            try { client.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun readFully(input: java.io.InputStream, target: ByteArray) {
+        var offset = 0
+        while (offset < target.size) {
+            val count = input.read(target, offset, target.size - offset)
+            if (count < 0) throw java.io.EOFException("Connexion SOCKS5 interrompue.")
+            offset += count
+        }
+    }
+
+    private fun writeSocksReply(output: java.io.OutputStream, status: Int) {
+        output.write(byteArrayOf(5, status.toByte(), 0, 1, 0, 0, 0, 0, 0, 0))
+        output.flush()
+    }
+
     private fun disconnectSession() {
+        try { proxyServer?.close() } catch (_: Exception) { }
+        proxyServer = null
+        acceptThread = null
+        localPort = null
         try { session?.disconnect() } catch (_: Exception) { }
         session = null
-        localPort = null
     }
 
     private class PinnedHostKeyRepository(private val expected: String) : HostKeyRepository {
         override fun check(host: String?, key: ByteArray?): Int {
-            if (key == null) return HostKeyRepository.NOT_VERIFIABLE
+            if (key == null) return HostKeyRepository.NOT_INCLUDED
             val digest = MessageDigest.getInstance("SHA-256").digest(key)
-            val actual = "SHA256:" + Base64.encodeToString(digest, Base64.NO_WRAP or Base64.NO_PADDING)
-            return if (actual == expected.trimEnd('=')) HostKeyRepository.OK else HostKeyRepository.CHANGED
+            val actual = "SHA256:" + Base64.encodeToString(
+                digest,
+                Base64.NO_WRAP or Base64.NO_PADDING
+            )
+            return if (actual == expected.trimEnd('=')) {
+                HostKeyRepository.OK
+            } else {
+                HostKeyRepository.CHANGED
+            }
         }
 
         override fun add(hostkey: com.jcraft.jsch.HostKey?, passphrase: com.jcraft.jsch.UserInfo?) = Unit

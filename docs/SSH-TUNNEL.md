@@ -27,6 +27,23 @@ Dans « Créer config » :
 
 L'empreinte doit être obtenue par un canal fiable auprès de l'administrateur du serveur. SwiftSky refuse les clés d'hôte dont l'empreinte ne correspond pas à celle épinglée. Les clés privées chiffrées par passphrase ne sont pas encore prises en charge.
 
+## Transport SSH avec payload personnalisé
+
+Le moteur propose maintenant deux modes :
+
+- **SSH Direct** : connexion TCP directe à l'hôte SSH.
+- **SSH Payload personnalisé** : ouverture TCP vers l'hôte SSH ou vers un proxy facultatif, puis envoi du texte payload avant la négociation SSH.
+
+Champs disponibles dans le fichier .swift sous settings :
+
+- transportMode : direct ou payload ;
+- payload : texte brut du payload (maximum 8192 caractères) ;
+- proxyHost et proxyPort : destination TCP facultative pour envoyer le payload.
+
+Variables remplacées dans le payload : [host], [port], [host_port], [crlf], [lf], [protocol] et [method]. Le moteur ne modifie pas le reste du texte fourni.
+
+**Limites actuelles :** cette première prise en charge envoie un payload brut sur TCP. Elle ne prend pas encore en charge les transports TLS/SNI, les négociations multi-étapes spécifiques à certains opérateurs, ni les formats propriétaires complets de HTTP Custom ou NPV Tunnel. Le résultat dépend aussi du serveur/proxy et de la syntaxe exacte du payload. Ne colle jamais de mot de passe ou de clé privée dans le champ payload.
+
 ## Secrets
 
 Les mots de passe et clés privées sont enregistrés séparément du fichier `.swift` et chiffrés avec AES-GCM à l'aide d'une clé Android Keystore. La protection au repos ne protège pas contre un appareil compromis ou un processus d'application compromis.

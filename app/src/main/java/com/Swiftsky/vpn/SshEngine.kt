@@ -13,6 +13,8 @@ import com.jcraft.jsch.SocketFactory
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -65,12 +67,14 @@ object SshEngine {
                 val authMethod = settings.optString("authMethod", "password").lowercase()
                 val transportMode = settings.optString("transportMode", "direct").lowercase()
                 val payload = settings.optString("payload", "")
-                val proxyHost = settings.optString("proxyHost", "").trim()
+                val rawProxyHost = settings.optString("proxyHost", "").trim()
+                val proxyHost = if (rawProxyHost.isBlank()) "" else required(rawProxyHost, "Hôte du proxy")
                 val proxyPort = settings.optInt("proxyPort", 0)
                 if (transportMode !in setOf("direct", "payload")) throw IllegalArgumentException("Mode de transport SSH non reconnu.")
                 if (transportMode == "payload") {
                     if (payload.isBlank() || payload.length > 8192) throw IllegalArgumentException("Payload absent ou trop long (maximum 8192 caractères).")
                     if (proxyHost.isNotBlank() && proxyPort !in 1..65535) throw IllegalArgumentException("Port du proxy invalide.")
+                    if (proxyHost.isBlank() && proxyPort != 0) throw IllegalArgumentException("Renseigne l’hôte du proxy avec son port, ou laisse les deux vides.")
                 }
                 val password = credentials.optString("password")
                 val privateKey = credentials.optString("privateKey")
@@ -284,7 +288,8 @@ object SshEngine {
         private val sshPort: Int,
         private val payload: String
     ) : SocketFactory {
-        private val preparedInputs = java.util.concurrent.ConcurrentHashMap<Socket, InputStream>()
+        // Weak keys prevent closed transport sockets from being retained for the app lifetime.
+        private val preparedInputs = Collections.synchronizedMap(WeakHashMap<Socket, InputStream>())
 
         override fun createSocket(host: String, port: Int): Socket {
             val socket = Socket()

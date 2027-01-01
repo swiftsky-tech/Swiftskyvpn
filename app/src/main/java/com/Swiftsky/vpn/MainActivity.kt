@@ -300,14 +300,37 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) { "ERROR:Modification impossible." }
         }
 
-        private fun sendConfigFile(fileName: String, exportOnly: Boolean): String {
+        private fun maskConfigValue(value: Any?, path: String, masks: Set<String>): Any? {
+            if (path in masks) return "[MASQUÉ]"
+            return when (value) {
+                is JSONObject -> JSONObject().apply {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        put(key, maskConfigValue(value.opt(key), if (path.isEmpty()) key else "$path.$key", masks))
+                    }
+                }
+                is org.json.JSONArray -> org.json.JSONArray().apply {
+                    for (index in 0 until value.length()) put(maskConfigValue(value.opt(index), "$path[$index]", masks))
+                }
+                else -> value
+            }
+        }
+
+        private fun sendConfigFile(fileName: String, exportOnly: Boolean, maskFieldsJson: String): String {
             return try {
                 if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) return "ERROR:Nom de fichier invalide."
+                if (maskFieldsJson.length > 8192) return "ERROR:Options de masquage invalides."
                 val directory = File(filesDir, "configs").canonicalFile
                 val source = File(directory, fileName).canonicalFile
-                if (source.parentFile != directory || !source.isFile) return "ERROR:Configuration introuvable."
+                if (source.parentFile != directory || !source.isFile || source.length() > 64 * 1024) return "ERROR:Configuration introuvable."
+                val masksArray = org.json.JSONArray(maskFieldsJson)
+                if (masksArray.length() > 128) return "ERROR:Trop de champs sélectionnés."
+                val masks = (0 until masksArray.length()).map { masksArray.getString(it) }.toSet()
+                val original = JSONObject(source.readText(Charsets.UTF_8))
+                val masked = maskConfigValue(original, "", masks) as JSONObject
                 val outgoing = File(cacheDir, fileName)
-                outgoing.writeText(source.readText(Charsets.UTF_8), Charsets.UTF_8)
+                outgoing.writeText(masked.toString(2), Charsets.UTF_8)
                 val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", outgoing)
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/json"
@@ -322,10 +345,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun shareConfig(fileName: String): String = sendConfigFile(fileName, false)
+        fun shareConfig(fileName: String, maskFieldsJson: String): String = sendConfigFile(fileName, false, maskFieldsJson)
 
         @JavascriptInterface
-        fun exportConfig(fileName: String): String = sendConfigFile(fileName, true)
+        fun exportConfig(fileName: String, maskFieldsJson: String): String = sendConfigFile(fileName, true, maskFieldsJson)
 
         @JavascriptInterface
         fun saveCredentials(fileName: String, credentialsJson: String): String {

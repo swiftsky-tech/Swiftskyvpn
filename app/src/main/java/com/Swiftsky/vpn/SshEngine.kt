@@ -331,6 +331,9 @@ object SshEngine {
                 } else if (count > 0) {
                     input.unread(prefix, 0, count)
                 }
+                // The HTTP response is fully consumed (or the non-HTTP banner pushed back).
+                // Do not leave a 15-second read timeout on the long-lived SSH transport.
+                socket.soTimeout = 0
                 preparedInputs[socket] = input
                 return socket
             } catch (error: Exception) {
@@ -340,7 +343,7 @@ object SshEngine {
         }
 
         override fun getInputStream(socket: Socket): InputStream =
-            preparedInputs.remove(socket) ?: socket.getInputStream()
+            preparedInputs[socket] ?: socket.getInputStream()
 
         override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
     }

@@ -253,6 +253,81 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getConfig(fileName: String): String {
+            return try {
+                if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) return "ERROR:Nom de fichier invalide."
+                val directory = File(filesDir, "configs").canonicalFile
+                val file = File(directory, fileName).canonicalFile
+                if (file.parentFile != directory || !file.isFile || file.length() > 64 * 1024) return "ERROR:Configuration introuvable ou trop volumineuse."
+                file.readText(Charsets.UTF_8)
+            } catch (_: Exception) { "ERROR:Lecture de configuration impossible." }
+        }
+
+        @JavascriptInterface
+        fun importConfig(sourceName: String, content: String): String {
+            return try {
+                if (content.length > 64 * 1024) return "ERROR:Fichier trop volumineux (64 Ko maximum)."
+                val document = JSONObject(content)
+                if (document.optString("format") != "swiftsky" || document.optInt("version", -1) != 1) return "ERROR:Format .swift non reconnu."
+                saveConfig(document.optString("name", sourceName.substringBeforeLast('.')), content)
+            } catch (_: Exception) { "ERROR:Fichier .swift invalide." }
+        }
+
+        @JavascriptInterface
+        fun updateConfig(fileName: String, content: String): String {
+            return try {
+                if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift")) || content.length > 64 * 1024) return "ERROR:Nom ou fichier invalide."
+                val directory = File(filesDir, "configs").canonicalFile
+                val target = File(directory, fileName).canonicalFile
+                if (target.parentFile != directory || !target.isFile) return "ERROR:Configuration introuvable."
+                val document = JSONObject(content)
+                if (document.optString("format") != "swiftsky" || document.optInt("version", -1) != 1 || document.optString("status") != "draft") return "ERROR:Format de configuration non reconnu."
+                val protocol = document.optString("protocol")
+                if (protocol !in setOf("wireguard", "openvpn", "ssh", "vless", "vmess", "trojan")) return "ERROR:Protocole non pris en charge."
+                val forbidden = setOf("password", "privatekey", "private_key", "uuid", "token", "secret", "authorization", "credential")
+                fun hasSecret(value: Any?): Boolean = when (value) {
+                    is JSONObject -> value.keys().asSequence().any { it.lowercase() in forbidden || hasSecret(value.opt(it)) }
+                    is org.json.JSONArray -> (0 until value.length()).any { hasSecret(value.opt(it)) }
+                    else -> false
+                }
+                if (hasSecret(document)) return "ERROR:Les identifiants doivent rester dans le stockage chiffré."
+                val tempName = saveConfig(document.optString("name", "Configuration"), content)
+                if (!tempName.startsWith("OK:")) return tempName
+                val temp = File(directory, tempName.substring(3)).canonicalFile
+                target.writeText(temp.readText(Charsets.UTF_8), Charsets.UTF_8)
+                temp.delete()
+                "OK:$fileName"
+            } catch (_: Exception) { "ERROR:Modification impossible." }
+        }
+
+        private fun sendConfigFile(fileName: String, exportOnly: Boolean): String {
+            return try {
+                if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift"))) return "ERROR:Nom de fichier invalide."
+                val directory = File(filesDir, "configs").canonicalFile
+                val source = File(directory, fileName).canonicalFile
+                if (source.parentFile != directory || !source.isFile) return "ERROR:Configuration introuvable."
+                val outgoing = File(cacheDir, fileName)
+                outgoing.writeText(source.readText(Charsets.UTF_8), Charsets.UTF_8)
+                val uri = androidx.core.content.FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", outgoing)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, fileName)
+                    clipData = android.content.ClipData.newUri(contentResolver, fileName, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(intent, if (exportOnly) "Exporter la configuration .swift" else "Partager la configuration .swift"))
+                "OK"
+            } catch (_: Exception) { "ERROR:Impossible de préparer le fichier à partager." }
+        }
+
+        @JavascriptInterface
+        fun shareConfig(fileName: String): String = sendConfigFile(fileName, false)
+
+        @JavascriptInterface
+        fun exportConfig(fileName: String): String = sendConfigFile(fileName, true)
+
+        @JavascriptInterface
         fun saveCredentials(fileName: String, credentialsJson: String): String {
             return try {
                 if (!fileName.matches(Regex("[a-z0-9_-]{1,32}_[0-9]+\\.swift")) ||

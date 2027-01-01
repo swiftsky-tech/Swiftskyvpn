@@ -67,7 +67,7 @@ object SshEngine {
                 }
 
                 newSession.connect(15000)
-                val assignedPort = newSession.setPortForwardingD(0, "127.0.0.1")
+                val assignedPort = newSession.setPortForwardingD(0)
                 session = newSession
                 localPort = assignedPort
                 callback(true, "Tunnel SSH établi. Proxy SOCKS5 local : 127.0.0.1:$assignedPort (ce n’est pas un VPN système).")
@@ -93,10 +93,10 @@ object SshEngine {
 
     private class PinnedHostKeyRepository(private val expected: String) : HostKeyRepository {
         override fun check(host: String?, key: ByteArray?): Int {
-            if (key == null) return NOT_VERIFIABLE
+            if (key == null) return HostKeyRepository.NOT_VERIFIABLE
             val digest = MessageDigest.getInstance("SHA-256").digest(key)
             val actual = "SHA256:" + Base64.encodeToString(digest, Base64.NO_WRAP or Base64.NO_PADDING)
-            return if (actual == expected.trimEnd('=')) OK else CHANGED
+            return if (actual == expected.trimEnd('=')) HostKeyRepository.OK else HostKeyRepository.CHANGED
         }
 
         override fun add(hostkey: com.jcraft.jsch.HostKey?, passphrase: com.jcraft.jsch.UserInfo?) = Unit

@@ -25,7 +25,7 @@ Un profil local valide ne garantit pas que le serveur soit accessible : une clé
 
 ## Protocoles
 
-Le moteur natif intégré dans cette version est **WireGuard**. OpenVPN, SSH, VLESS, VMess et Trojan peuvent encore être enregistrés comme brouillons, mais leurs moteurs de connexion ne sont pas intégrés. L'interface ne doit pas présenter ces profils comme connectés.
+Les moteurs natifs intégrés sont **WireGuard** et **SSH**. WireGuard établit le tunnel VPN Android. SSH établit un proxy SOCKS5 local sur 127.0.0.1 ; il ne redirige pas à lui seul tout le trafic de l'appareil et ne doit pas être présenté comme un VPN système complet. Voir [SSH-TUNNEL.md](SSH-TUNNEL.md). OpenVPN, VLESS, VMess et Trojan restent des brouillons sans moteur de connexion.
 
 ## Confidentialité
 
